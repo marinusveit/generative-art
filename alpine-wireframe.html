@@ -2,66 +2,92 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Alpine Wireframe v3 – Alpenlandschaft bei Nacht</title>
-<script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+<script src="shared.js"></script>
 <style>
   body { margin: 0; background: #000; display: flex; flex-direction: column; align-items: center; }
-  #ui { position: fixed; top: 10px; right: 10px; z-index: 10; font-family: monospace; color: rgba(180,200,220,0.7); }
+  #ui { position: fixed; bottom: 16px; right: 16px; z-index: 10; font-family: monospace; color: rgba(180,200,220,0.7); display: flex; gap: 8px; }
   #ui button { background: rgba(15,25,45,0.85); color: rgb(220,210,180); border: 1px solid rgba(200,190,160,0.3); padding: 6px 14px; cursor: pointer; font-family: monospace; font-size: 11px; border-radius: 2px; }
   #ui button:hover { background: rgba(25,40,65,0.9); }
-  #seed-display { font-size: 10px; margin-top: 4px; opacity: 0.5; }
+  #seed-display { position: fixed; top: 10px; left: 10px; font-size: 10px; opacity: 0.5; }
 </style>
 </head>
 <body>
 <div id="ui">
-  <button onclick="saveCanvas('alpine-wireframe','png')">Save PNG</button>
-  <div id="seed-display"></div>
+  <button onclick="Shared.regenerate(generate)">Regenerate</button>
+  <button onclick="Shared.saveHiRes('alpine-wireframe', generate)">Save PNG (4K)</button>
 </div>
+<div id="seed-display"></div>
 <script>
-let seed;
 let moonX, moonY;
+let resizeTimer = null;
 
 function setup() {
-  createCanvas(1200, 800);
-  seed = floor(random(999999));
-  randomSeed(seed);
-  noiseSeed(seed);
-  document.getElementById('seed-display').textContent = 'Seed: ' + seed;
+  Shared.state.W = min(windowWidth, 1200);
+  Shared.state.H = min(windowHeight, 900);
+  createCanvas(Shared.state.W, Shared.state.H);
+  pixelDensity(1);
+  Shared.setSeed(floor(random(999999)));
+  updateSeedDisplay();
   noLoop();
+  generate();
+}
+
+function updateSeedDisplay() {
+  document.getElementById('seed-display').textContent =
+    'SEED: ' + Shared.state.seed + ' | ' + Shared.state.W + '×' + Shared.state.H;
+}
+
+function windowResized() {
+  if (resizeTimer) clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    Shared.state.W = min(windowWidth, 1200);
+    Shared.state.H = min(windowHeight, 900);
+    resizeCanvas(Shared.state.W, Shared.state.H);
+    generate();
+  }, 120);
+}
+
+function generate() {
+  Shared.setSeed(Shared.state.seed);
+  updateSeedDisplay();
+  redraw();
 }
 
 function draw() {
+  const W = Shared.state.W;
+  const H = Shared.state.H;
   drawSky();
   drawMilkyWay();
-  drawStars();
-  drawMoon();
+  Shared.drawStars(W, H, 1, { count: 220, maxY: 0.41 });
+  let moon = Shared.drawMoon(W, H, 1, { xRange: [0.68, 0.88], yRange: [0.08, 0.18] });
+  moonX = moon.moonX;
+  moonY = moon.moonY;
   drawMountainRange();
   drawLake();
   drawHut();
   drawTrees();
   drawForeground();
-  drawPCBAccents();
-  drawGrain();
+  Shared.drawPCBAccents(W, H, 1, 'GEN-ART // ALPINE v3');
+  Shared.drawGrain(W, H, 1, { maxAlpha: 6 });
 }
 
 // ─── Nachthimmel ───
 function drawSky() {
-  noStroke();
-  for (let y = 0; y < height; y++) {
-    let t = y / height;
+  Shared.drawSkyGradient(Shared.state.W, Shared.state.H, 1, (t) => {
     let r = lerp(6, 14, pow(t, 0.7));
     let g = lerp(8, 40, pow(t, 0.6));
     let b = lerp(28, 42, pow(t, 0.8));
-    // Warm glow am Horizont
     if (t > 0.3 && t < 0.55) {
       let ht = sin(map(t, 0.3, 0.55, 0, PI));
       r += ht * 10;
       g += ht * 3;
       b += ht * 4;
     }
-    fill(r, g, b);
-    rect(0, y, width, 1);
-  }
+    return { r, g, b };
+  });
 }
 
 // ─── Milchstraße ───
@@ -92,62 +118,15 @@ function drawMilkyWay() {
   }
 }
 
-// ─── Sterne ───
-function drawStars() {
-  noStroke();
-  for (let i = 0; i < 220; i++) {
-    let x = random(width);
-    let y = random(330);
-    let b = random(0.12, 1);
-    let s = random(0.4, 1.8) * b;
-    // Farbtemperatur
-    let temp = random();
-    let cr, cg, cb;
-    if (temp < 0.12) { cr = 255; cg = 210; cb = 170; }
-    else if (temp < 0.25) { cr = 170; cg = 200; cb = 255; }
-    else { cr = 220; cg = 225; cb = 240; }
-    fill(cr, cg, cb, b * 210);
-    circle(x, y, s);
-    if (b > 0.85) {
-      fill(cr, cg, cb, 10);
-      circle(x, y, s * 5);
-    }
-  }
-}
-
-// ─── Mond ───
-function drawMoon() {
-  moonX = random(820, 1060);
-  moonY = random(65, 135);
-  let mr = random(20, 28);
-  noStroke();
-  // Äußerer Halo
-  for (let r = mr * 7; r > mr; r -= 3) {
-    fill(225, 212, 155, map(r, mr, mr * 7, 8, 0));
-    circle(moonX, moonY, r * 2);
-  }
-  // Innerer Glow
-  for (let r = mr * 2; r > mr; r -= 1) {
-    fill(242, 232, 190, map(r, mr, mr * 2, 25, 0));
-    circle(moonX, moonY, r * 2);
-  }
-  fill(250, 245, 228);
-  circle(moonX, moonY, mr * 2);
-  fill(232, 225, 200, 55);
-  circle(moonX - mr * 0.22, moonY - mr * 0.08, mr * 0.42);
-  circle(moonX + mr * 0.28, moonY + mr * 0.22, mr * 0.28);
-  fill(240, 234, 212, 30);
-  circle(moonX - mr * 0.05, moonY + mr * 0.32, mr * 0.2);
-}
 
 // ─── Bergketten ───
 function drawMountainRange() {
   let layers = [
-    { baseY: 290, amp: 155, nScale: 0.002, sharp: true,  fill: [32, 36, 58], snow: true, fogA: 35 },
-    { baseY: 325, amp: 125, nScale: 0.0025, sharp: true,  fill: [28, 40, 52], snow: true, fogA: 28 },
-    { baseY: 360, amp: 90,  nScale: 0.003, sharp: false, fill: [24, 46, 42], snow: false, fogA: 20 },
-    { baseY: 392, amp: 60,  nScale: 0.004, sharp: false, fill: [22, 52, 38], snow: false, fogA: 12 },
-    { baseY: 418, amp: 38,  nScale: 0.006, sharp: false, fill: [20, 56, 35], snow: false, fogA: 6 },
+    { baseY: Shared.state.H * 0.36, amp: 190, nScale: 0.0018, sharp: true,  fill: [32, 36, 58], snow: true, fogA: 35 },
+    { baseY: Shared.state.H * 0.41, amp: 150, nScale: 0.0022, sharp: true,  fill: [28, 40, 52], snow: true, fogA: 28 },
+    { baseY: Shared.state.H * 0.45, amp: 105, nScale: 0.0028, sharp: false, fill: [24, 46, 42], snow: false, fogA: 20 },
+    { baseY: Shared.state.H * 0.49, amp: 70,  nScale: 0.0036, sharp: false, fill: [22, 52, 38], snow: false, fogA: 12 },
+    { baseY: Shared.state.H * 0.52, amp: 45,  nScale: 0.0052, sharp: false, fill: [20, 56, 35], snow: false, fogA: 6 },
   ];
 
   for (let li = 0; li < layers.length; li++) {
@@ -183,20 +162,25 @@ function drawMountainRange() {
     vertex(-10, height);
     endShape(CLOSE);
 
-    // Schneekappen
+    // Schneekappen (noise-basiert)
     if (L.snow) {
       noStroke();
       for (let p of pts) {
         let localH = L.baseY - p.y;
-        let thresh = L.amp * 0.5;
+        let baseThresh = L.amp * 0.45;
+        let noiseBias = (noise(p.x * 0.01, li * 0.7) - 0.5) * L.amp * 0.18;
+        let thresh = baseThresh + noiseBias;
         if (localH > thresh) {
-          let st = map(localH, thresh, L.amp + 80, 0, 1);
-          fill(220, 228, 240, min(st * 180, 150));
-          let sw = st * 5 + 1;
-          circle(p.x, p.y, sw);
-          if (random() < 0.12) {
-            fill(210, 218, 232, st * 60);
-            circle(p.x + random(-3, 3), p.y + random(2, 8), sw * 0.35);
+          let st = map(localH, thresh, L.amp + 90, 0, 1);
+          let patch = noise(p.x * 0.025, p.y * 0.018, li * 2.3);
+          if (patch > 0.35) {
+            fill(220, 228, 240, min(st * 180, 150));
+            let sw = st * 6 + 1;
+            circle(p.x, p.y, sw);
+            if (random() < 0.18) {
+              fill(210, 218, 232, st * 70);
+              circle(p.x + random(-3, 3), p.y + random(2, 8), sw * 0.35);
+            }
           }
         }
       }
@@ -210,7 +194,7 @@ function drawMountainRange() {
     for (let p of pts) vertex(p.x, p.y);
     endShape();
 
-    // Atmosphärischer Nebel
+    // Atmosphärischer Nebel (noise-gesteuerte Dichte)
     if (L.fogA > 0) {
       noStroke();
       for (let fi = 0; fi < 4; fi++) {
@@ -218,8 +202,12 @@ function drawMountainRange() {
         let fx = random(-100, width);
         let fw = random(200, 500);
         for (let j = 0; j < 6; j++) {
-          fill(16, 32, 42, L.fogA * 0.4);
-          ellipse(fx + random(fw), fy + random(-10, 10), random(80, 280), random(8, 22));
+          let px = fx + random(fw);
+          let py = fy + random(-10, 10);
+          let fogN = noise(px * 0.01, py * 0.02, li * 1.7);
+          let a = L.fogA * 0.25 + fogN * L.fogA * 0.25;
+          fill(16, 32, 42, a);
+          ellipse(px, py, random(80, 280), random(8, 22));
         }
       }
     }
@@ -243,8 +231,8 @@ function getMountainPoints(li, L) {
 
 // ─── See ───
 function drawLake() {
-  let lakeTop = 432;
-  let lakeBot = 558;
+  let lakeTop = Shared.state.H * 0.54;
+  let lakeBot = Shared.state.H * 0.70;
   let lakeL = 60;
   let lakeR = 1140;
 
@@ -317,7 +305,7 @@ function drawLake() {
 // ─── Almhütte ───
 function drawHut() {
   let hx = random(700, 860);
-  let hy = 424;
+  let hy = Shared.state.H * 0.53;
 
   // Steg
   stroke(62, 48, 30);
@@ -369,8 +357,8 @@ function drawHut() {
 // ─── Bäume ───
 function drawTrees() {
   let trees = [];
-  for (let i = 0; i < 8; i++) trees.push({ x: random(width), y: random(555, 590), h: random(22, 50), layer: 0 });
-  for (let i = 0; i < 20; i++) trees.push({ x: random(width), y: random(598, 745), h: random(40, 125), layer: 1 });
+  for (let i = 0; i < 8; i++) trees.push({ x: random(width), y: random(Shared.state.H * 0.69, Shared.state.H * 0.74), h: random(22, 50), layer: 0 });
+  for (let i = 0; i < 20; i++) trees.push({ x: random(width), y: random(Shared.state.H * 0.75, Shared.state.H * 0.93), h: random(40, 125), layer: 1 });
   trees.sort((a, b) => a.y - b.y);
   for (let t of trees) drawSpruce(t.x, t.y, t.h, t.layer);
 }
@@ -394,12 +382,11 @@ function drawSpruce(x, y, h, layer) {
 
   collectSpruceArm(tipX, tipY, -HALF_PI+wind, h*0.1, maxD, 0, bright, tw*0.4, branches, leaves);
 
-  // Pass 1: branches
-  noFill();
+  // Pass 1: branches (tapered quads)
+  noStroke();
   for (let b of branches) {
-    stroke(b.r, b.g, b.b, b.a);
-    strokeWeight(b.w);
-    line(b.x1, b.y1, b.x2, b.y2);
+    fill(b.r, b.g, b.b, b.a);
+    drawTaperedQuad(b.x1, b.y1, b.x2, b.y2, b.w, max(0.2, b.w * 0.35));
   }
   // Pass 2: leaves on top
   noStroke();
@@ -413,6 +400,20 @@ function drawSpruce(x, y, h, layer) {
     fill(220, 228, 240, 50);
     circle(tipX, tipY - h*0.4, random(1.5, 3));
   }
+}
+
+function drawTaperedQuad(x1, y1, x2, y2, w1, w2) {
+  let dx = x2 - x1;
+  let dy = y2 - y1;
+  let len = sqrt(dx * dx + dy * dy) || 1;
+  let px = -dy / len;
+  let py = dx / len;
+  beginShape();
+  vertex(x1 + px * w1, y1 + py * w1);
+  vertex(x1 - px * w1, y1 - py * w1);
+  vertex(x2 - px * w2, y2 - py * w2);
+  vertex(x2 + px * w2, y2 + py * w2);
+  endShape(CLOSE);
 }
 
 function collectSpruceArm(x, y, angle, len, maxD, d, bright, w, branches, leaves) {
@@ -484,48 +485,9 @@ function drawForeground() {
   }
 }
 
-// ─── PCB-Akzente ───
-function drawPCBAccents() {
-  for (let i = 0; i < 3; i++) {
-    let vx = random(100, 1100), vy = random(710, 760);
-    noFill();
-    stroke(200, 168, 78, 12);
-    strokeWeight(0.4);
-    circle(vx, vy, 5);
-    fill(210, 180, 80, 8);
-    noStroke();
-    circle(vx, vy, 2);
-  }
-
-  stroke(80, 200, 110, 4);
-  strokeWeight(0.3);
-  noFill();
-  beginShape();
-  for (let x = 0; x <= width; x += 10) {
-    let n = noise(x * 0.0025 + 77);
-    let y = 325 - n * 125;
-    let warp = noise(x * 0.001 + 33, 0.5) * 0.4;
-    y -= pow(max(0, noise(x * 0.003 + warp + 11)), 2.5) * 110;
-    vertex(x, y + 2);
-  }
-  endShape();
-
-  fill(200, 168, 78, 12);
-  noStroke();
-  textFont('monospace');
-  textSize(7);
-  textAlign(RIGHT);
-  text('GEN-ART // ALPINE v3', width - 12, height - 6);
-}
-
-// ─── Film Grain ───
-function drawGrain() {
-  noStroke();
-  for (let i = 0; i < 2500; i++) {
-    let v = random() > 0.5 ? 255 : 0;
-    fill(v, random(2, 6));
-    rect(random(width), random(height), random(1, 2.5), random(1, 2.5));
-  }
+function keyPressed() {
+  if (key === ' ') Shared.regenerate(generate);
+  if (key === 's' || key === 'S') Shared.saveHiRes('alpine-wireframe', generate);
 }
 </script>
 </body>

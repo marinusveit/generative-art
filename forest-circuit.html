@@ -2,37 +2,65 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forest Circuit v6 – Mystischer Nadelwald</title>
-<script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+<script src="shared.js"></script>
 <style>
   body { margin: 0; background: #000; display: flex; flex-direction: column; align-items: center; }
-  #ui { position: fixed; top: 10px; right: 10px; z-index: 10; font-family: monospace; color: rgba(180,200,160,0.7); }
+  #ui { position: fixed; bottom: 16px; right: 16px; z-index: 10; font-family: monospace; color: rgba(180,200,160,0.7); display: flex; gap: 8px; }
   #ui button { background: rgba(15,35,20,0.85); color: rgb(210,200,160); border: 1px solid rgba(180,170,130,0.3); padding: 6px 14px; cursor: pointer; font-family: monospace; font-size: 11px; border-radius: 2px; }
-  #seed-display { font-size: 10px; margin-top: 4px; opacity: 0.5; }
+  #seed-display { position: fixed; top: 10px; left: 10px; font-size: 10px; opacity: 0.5; }
 </style>
 </head>
 <body>
 <div id="ui">
-  <button onclick="saveCanvas('forest-circuit','png')">Save PNG</button>
-  <div id="seed-display"></div>
+  <button onclick="Shared.regenerate(generate)">Regenerate</button>
+  <button onclick="Shared.saveHiRes('forest-circuit', generate)">Save PNG (4K)</button>
 </div>
+<div id="seed-display"></div>
 <script>
-let seed;
 let lightSourceX, lightSourceY;
+let resizeTimer = null;
 
 function setup() {
-  createCanvas(1200, 800);
-  seed = floor(random(999999));
-  randomSeed(seed);
-  noiseSeed(seed);
-  document.getElementById('seed-display').textContent = 'Seed: ' + seed;
+  Shared.state.W = min(windowWidth, 1200);
+  Shared.state.H = min(windowHeight, 900);
+  createCanvas(Shared.state.W, Shared.state.H);
+  pixelDensity(1);
+  Shared.setSeed(floor(random(999999)));
+  updateSeedDisplay();
   noLoop();
+  generate();
+}
+
+function updateSeedDisplay() {
+  document.getElementById('seed-display').textContent =
+    'SEED: ' + Shared.state.seed + ' | ' + Shared.state.W + '×' + Shared.state.H;
+}
+
+function windowResized() {
+  if (resizeTimer) clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    Shared.state.W = min(windowWidth, 1200);
+    Shared.state.H = min(windowHeight, 900);
+    resizeCanvas(Shared.state.W, Shared.state.H);
+    generate();
+  }, 120);
+}
+
+function generate() {
+  Shared.setSeed(Shared.state.seed);
+  updateSeedDisplay();
+  redraw();
 }
 
 function draw() {
+  const W = Shared.state.W;
+  const H = Shared.state.H;
   // Lichtquelle (wo die God Rays herkommen)
-  lightSourceX = random(350, 850);
-  lightSourceY = random(20, 80);
+  lightSourceX = random(W * 0.29, W * 0.71);
+  lightSourceY = random(H * 0.03, H * 0.1);
 
   drawSky();
   drawCanopy();
@@ -49,29 +77,24 @@ function draw() {
   drawGodRays();
   drawDustMotes();
   drawFireflies();
-  drawPCBAccents();
-  drawGrain();
+  Shared.drawPCBAccents(W, H, 1, 'GEN-ART // FOREST v6');
+  Shared.drawGrain(W, H, 1, { maxAlpha: 5 });
 }
 
 // ─── Wald-Himmel (durch Blätterdach) ───
 function drawSky() {
-  noStroke();
-  for (let y = 0; y < height; y++) {
-    let t = y / height;
-    // Warmer dunkler Ton
+  Shared.drawSkyGradient(Shared.state.W, Shared.state.H, 1, (t) => {
     let r = lerp(8, 18, t);
     let g = lerp(15, 42, pow(t, 0.8));
     let b = lerp(12, 28, t);
-    // Subtiles warmes Licht wo die Strahlen herkommen
-    let dx = abs(width / 2 - lightSourceX) / width;
+    let dx = abs(Shared.state.W / 2 - lightSourceX) / Shared.state.W;
     if (t < 0.4) {
       let warmth = (1 - t / 0.4) * (1 - dx) * 8;
       r += warmth * 1.5;
       g += warmth * 0.8;
     }
-    fill(r, g, b);
-    rect(0, y, width, 1);
-  }
+    return { r, g, b };
+  });
 }
 
 // ─── Blätterdach (oberer Rand) ───
@@ -103,15 +126,15 @@ function drawCanopy() {
 // ─── Nebel (3 Schichten) ───
 function drawFogLayer(layer) {
   let configs = [
-    { yMin: 120, yMax: 350, alpha: 8, count: 10 },
-    { yMin: 280, yMax: 520, alpha: 10, count: 8 },
-    { yMin: 480, yMax: 680, alpha: 6, count: 6 },
+    { yMin: Shared.state.H * 0.15, yMax: Shared.state.H * 0.44, alpha: 8, count: 10 },
+    { yMin: Shared.state.H * 0.35, yMax: Shared.state.H * 0.65, alpha: 10, count: 8 },
+    { yMin: Shared.state.H * 0.6, yMax: Shared.state.H * 0.85, alpha: 6, count: 6 },
   ];
   let cfg = configs[layer];
   noStroke();
   for (let f = 0; f < cfg.count; f++) {
     let fy = random(cfg.yMin, cfg.yMax);
-    let fx = random(-200, width);
+    let fx = random(-Shared.state.W * 0.17, Shared.state.W);
     let fw = random(250, 700);
     // Noise-basierte Form statt gleichmäßige Ellipsen
     for (let i = 0; i < 15; i++) {
@@ -134,8 +157,8 @@ function drawGodRays() {
     let rx = lightSourceX + random(-180, 180);
     let spread = random(0.08, 0.18);
     
-    for (let y = 0; y < height * 0.75; y += 1) {
-      let t = y / (height * 0.75);
+    for (let y = 0; y < Shared.state.H * 0.75; y += 1) {
+      let t = y / (Shared.state.H * 0.75);
       let x = lerp(rx, rx + (rx - lightSourceX) * spread * 8, t);
       let w = lerp(3, 35 + r * 8, pow(t, 0.6));
       // Volumetrisches Licht
@@ -155,11 +178,11 @@ function drawGodRays() {
 function drawDustMotes() {
   noStroke();
   for (let i = 0; i < 40; i++) {
-    let x = random(width);
-    let y = random(50, height * 0.6);
+    let x = random(Shared.state.W);
+    let y = random(Shared.state.H * 0.06, Shared.state.H * 0.6);
     let s = random(0.8, 2.5);
     // Heller wenn in der Nähe der Lichtstrahlen
-    let distToLight = abs(x - lightSourceX) / width;
+    let distToLight = abs(x - lightSourceX) / Shared.state.W;
     let brightness = (1 - distToLight) * random(0.3, 1);
     if (brightness > 0.3) {
       fill(230, 220, 170, brightness * 40);
@@ -174,8 +197,8 @@ function drawDustMotes() {
 function drawPath() {
   let pathPts = [];
   for (let t = 0; t <= 1; t += 0.015) {
-    let x = width * 0.5 + sin(t * 3.2 + 0.5) * 120 * (1 - t * 0.4);
-    let y = lerp(height + 20, 330, t);
+    let x = Shared.state.W * 0.5 + sin(t * 3.2 + 0.5) * Shared.state.W * 0.1 * (1 - t * 0.4);
+    let y = lerp(Shared.state.H + Shared.state.H * 0.025, Shared.state.H * 0.41, t);
     let w = lerp(50, 3, pow(t, 0.7));
     pathPts.push({ x, y, w });
   }
@@ -241,7 +264,7 @@ function drawForeTrees() {
   let positions = [];
   for (let i = 0; i < 7; i++) {
     let x = random() < 0.5 ? random(15, 280) : random(920, 1185);
-    let candidate = { x, y: random(560, 730), h: random(280, 480) };
+    let candidate = { x, y: random(Shared.state.H * 0.7, Shared.state.H * 0.91), h: random(Shared.state.H * 0.35, Shared.state.H * 0.6) };
     // Enforce minimum distance between foreground trees
     let tooClose = false;
     for (let p of positions) {
@@ -296,7 +319,15 @@ function drawTree(x, y, h, brightness, detailed) {
     let w1 = b.w1 || b.w;
     let w2 = b.w2 !== undefined ? b.w2 : b.w * 0.7;
 
-    if (w1 > 3 && len > 8) {
+    if (b.isTrunk) {
+      // Trunk: stable tapered quad (avoid split silhouette)
+      beginShape();
+      vertex(b.x1 + px * w1/2, b.y1 + py * w1/2);
+      vertex(b.x1 - px * w1/2, b.y1 - py * w1/2);
+      vertex(b.x2 - px * w2/2, b.y2 - py * w2/2);
+      vertex(b.x2 + px * w2/2, b.y2 + py * w2/2);
+      endShape(CLOSE);
+    } else if (w1 > 3 && len > 8) {
       // Organic shape: subdivide into segments with noise wobble
       let segs = max(3, floor(len / 6));
       beginShape();
@@ -399,7 +430,7 @@ function collectConifer(x, y, h, bright, maxD, wind, branches, leaves, detailed,
   // Tapered trunk
   branches.push({x1:x, y1:y, x2:tipX, y2:tipY,
     r:tc.barkR*bright, g:tc.barkG*bright, bCol:tc.barkB*bright,
-    a:255*bright, w1:trunkW, w2:tipW});
+    a:255*bright, w1:trunkW, w2:tipW, isTrunk: true});
 
   // Moos
   if (detailed && h > 150) {
@@ -416,13 +447,13 @@ function collectConiferBranch(x, y, angle, len, maxD, d, bright, parentW, branch
   if (d > maxD || len < 1.5 || parentW < 0.3) return;
   let endX = x + cos(angle) * len;
   let endY = y + sin(angle) * len;
-  let endW = parentW * 0.72; // Taper along branch
+  let endW = parentW * 0.72 - random(0.2, 0.6); // Taper along branch with variation
   let alpha = lerp(255, 100, d/maxD) * bright;
 
   // Bark color progression for conifers
-  let cBarkR = tc.barkR*bright*0.9 + d * 2.5;
-  let cBarkG = tc.barkG*bright*0.85 + d * 1.8;
-  let cBarkB = tc.barkB*bright*0.9 + d * 1.2;
+  let cBarkR = tc.barkR*bright*0.9 + d * 2.5 + random(0, 6);
+  let cBarkG = tc.barkG*bright*0.85 + d * 1.8 + random(0, 5);
+  let cBarkB = tc.barkB*bright*0.9 + d * 1.2 + random(0, 4);
   branches.push({x1:x, y1:y, x2:endX, y2:endY,
     r:cBarkR, g:cBarkG, bCol:cBarkB,
     a:alpha, w1:parentW, w2:endW});
@@ -447,18 +478,18 @@ function collectConiferBranch(x, y, angle, len, maxD, d, bright, parentW, branch
 
   // Main continuation (gets most of the width)
   let mainW = daVinciWidth(endW, 2.5); // Main trunk gets more
-  collectConiferBranch(endX, endY, angle+random(-0.12,0.12),
-    len*random(0.75,0.9), maxD, d+1, bright, endW*0.85, branches, leaves, tc, treeX);
+  collectConiferBranch(endX, endY, angle+random(-0.16,0.16),
+    len*random(0.65,1.15), maxD, d+1, bright, endW*0.85, branches, leaves, tc, treeX);
 
   // Side branches (thinner per Da Vinci)
   let sides = floor(random(2, 4));
   for (let i = 0; i < sides; i++) {
     let side = i%2===0 ? -1 : 1;
-    let sAngle = angle + side*random(0.5,1.2) + random(-0.15,0.15);
+    let sAngle = angle + side*random(0.5,1.25) + random(-0.2,0.2);
     if (sin(sAngle) < 0) sAngle += 0.12;
     let childW = daVinciWidth(endW, sides + 1);
     collectConiferBranch(endX, endY, sAngle,
-      len*random(0.4,0.7), maxD, d+1, bright, childW, branches, leaves, tc, treeX);
+      len*random(0.35,0.85), maxD, d+1, bright, childW, branches, leaves, tc, treeX);
   }
 }
 
@@ -498,7 +529,7 @@ function collectDeciduousBranch(x, y, angle, len, maxD, d, bright, parentW, wind
   // Tapered branch quad
   branches.push({x1:x, y1:y, x2:endX, y2:endY,
     r:barkR, g:barkG, bCol:barkB,
-    a:lerp(255,120,d/maxD), w1:parentW, w2:endW});
+    a:lerp(255,120,d/maxD), w1:parentW, w2:endW, isTrunk: d === 0});
 
   // Dense leaves at last 4 depth levels — quad-shaped
   if (d >= maxD - 4) {
@@ -567,7 +598,7 @@ function collectBirch(x, y, h, bright, maxD, wind, branches, leaves, detailed, t
   let bB = lerp(30, 135, barkBase);
   branches.push({x1:x, y1:y, x2:topX, y2:topY,
     r:bR, g:bG, bCol:bB,
-    a:min(255, 100 + 120*bright), w1:trunkW, w2:topW});
+    a:min(255, 100 + 120*bright), w1:trunkW, w2:topW, isTrunk: true});
 
   // Bark marks drawn as leaves (dark horizontal dashes ON the trunk)
   if (detailed) {
@@ -601,10 +632,10 @@ function collectBirchBranch(x, y, angle, len, maxD, d, bright, parentW, branches
   let endY = y + sin(angle) * len + len * 0.15;
   let endW = parentW * 0.68;
 
-  // Bark color progression: lighter with depth
-  let barkR = 65 * bright + d * 3;
-  let barkG = 50 * bright + d * 2;
-  let barkB = 35 * bright + d * 1.5;
+  // Birch branches: closer to birch trunk palette (lighter, less contrast)
+  let barkR = lerp(60, 170, bright) + d * 1.5;
+  let barkG = lerp(55, 165, bright) + d * 1.2;
+  let barkB = lerp(50, 150, bright) + d * 1.0;
 
   branches.push({x1:x, y1:y, x2:endX, y2:endY,
     r:barkR, g:barkG, bCol:barkB,
@@ -655,7 +686,7 @@ function drawGroundCover() {
   fill(12, 36, 22);
   beginShape();
   vertex(0, height);
-  for (let x = 0; x <= width; x += 4) vertex(x, 705 + noise(x * 0.004) * 25);
+  for (let x = 0; x <= width; x += 4) vertex(x, Shared.state.H * 0.88 + noise(x * 0.004) * 25);
   vertex(width, height);
   endShape(CLOSE);
 
@@ -726,7 +757,7 @@ function drawFern(x, y, size) {
 // ─── Pilze ───
 function drawMushrooms() {
   for (let i = 0; i < 10; i++) {
-    let px = random(width), py = random(705, 775);
+    let px = random(width), py = random(Shared.state.H * 0.88, Shared.state.H * 0.97);
     let ps = random(4, 11);
     noStroke();
     fill(195, 188, 172, 90);
@@ -783,46 +814,9 @@ function drawFallingLeaves() {
   }
 }
 
-// ─── PCB-Akzente ───
-function drawPCBAccents() {
-  for (let i = 0; i < 2; i++) {
-    let vx = random(200, 1000), vy = random(720, 760);
-    noFill();
-    stroke(200, 168, 78, 8);
-    strokeWeight(0.3);
-    circle(vx, vy, 6);
-    fill(210, 180, 80, 6);
-    noStroke();
-    circle(vx, vy, 2);
-  }
-
-  stroke(80, 200, 110, 4);
-  strokeWeight(0.3);
-  noFill();
-  beginShape();
-  for (let t = 0.2; t <= 0.8; t += 0.04) {
-    let x = width * 0.5 + sin(t * 3.2 + 0.5) * 120 * (1 - t * 0.4);
-    let y = lerp(height + 20, 330, t);
-    vertex(x, y);
-  }
-  endShape();
-
-  fill(200, 168, 78, 10);
-  noStroke();
-  textFont('monospace');
-  textSize(7);
-  textAlign(RIGHT);
-  text('GEN-ART // FOREST v6', width - 12, height - 6);
-}
-
-// ─── Film Grain ───
-function drawGrain() {
-  noStroke();
-  for (let i = 0; i < 2500; i++) {
-    let v = random() > 0.5 ? 255 : 0;
-    fill(v, random(2, 5));
-    rect(random(width), random(height), random(1, 2.5), random(1, 2.5));
-  }
+function keyPressed() {
+  if (key === ' ') Shared.regenerate(generate);
+  if (key === 's' || key === 'S') Shared.saveHiRes('forest-circuit', generate);
 }
 </script>
 </body>

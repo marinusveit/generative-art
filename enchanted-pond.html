@@ -2,46 +2,82 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Enchanted Pond at Twilight – Generative Art</title>
-<script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+<script src="shared.js"></script>
 <style>
   body { margin: 0; background: #000; display: flex; flex-direction: column; align-items: center; }
-  #ui { position: fixed; top: 10px; right: 10px; z-index: 10; font-family: monospace; color: rgba(180,200,160,0.7); }
+  #ui { position: fixed; bottom: 16px; right: 16px; z-index: 10; font-family: monospace; color: rgba(180,200,160,0.7); display: flex; gap: 8px; }
   #ui button { background: rgba(10,20,30,0.85); color: rgb(210,200,160); border: 1px solid rgba(180,170,130,0.3); padding: 6px 14px; cursor: pointer; font-family: monospace; font-size: 11px; border-radius: 2px; }
-  #seed-display { font-size: 10px; margin-top: 4px; opacity: 0.5; }
+  #seed-display { position: fixed; top: 10px; left: 10px; font-size: 10px; opacity: 0.5; }
 </style>
 </head>
 <body>
 <div id="ui">
-  <button onclick="saveCanvas('enchanted-pond','png')">Save PNG</button>
-  <div id="seed-display"></div>
+  <button onclick="Shared.regenerate(generate)">Regenerate</button>
+  <button onclick="Shared.saveHiRes('enchanted-pond', generate)">Save PNG (4K)</button>
 </div>
+<div id="seed-display"></div>
 <script>
 let seed;
-const W = 1200, H = 800;
-const HORIZON_Y = 340;
-const WATER_Y = HORIZON_Y + 20; // water starts just below horizon area
+let W, H;
+let HORIZON_Y;
+let WATER_Y;
+let resizeTimer = null;
 
 // Willow tree
 let willowX, willowSide;
 let willowVines = [];
 
 function setup() {
+  Shared.state.W = min(windowWidth, 1200);
+  Shared.state.H = min(windowHeight, 900);
+  W = Shared.state.W;
+  H = Shared.state.H;
   createCanvas(W, H);
-  seed = floor(random(999999));
-  randomSeed(seed);
-  noiseSeed(seed);
-  document.getElementById('seed-display').textContent = 'Seed: ' + seed;
+  pixelDensity(1);
+  Shared.setSeed(floor(random(999999)));
+  updateSeedDisplay();
   noLoop();
+  generate();
+}
+
+function updateSeedDisplay() {
+  document.getElementById('seed-display').textContent =
+    'SEED: ' + Shared.state.seed + ' | ' + Shared.state.W + '×' + Shared.state.H;
+}
+
+function windowResized() {
+  if (resizeTimer) clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    Shared.state.W = min(windowWidth, 1200);
+    Shared.state.H = min(windowHeight, 900);
+    W = Shared.state.W;
+    H = Shared.state.H;
+    resizeCanvas(W, H);
+    generate();
+  }, 120);
+}
+
+function generate() {
+  seed = Shared.state.seed;
+  Shared.setSeed(seed);
+  updateSeedDisplay();
+  redraw();
 }
 
 function draw() {
+  W = Shared.state.W;
+  H = Shared.state.H;
+  HORIZON_Y = H * 0.425;
+  WATER_Y = HORIZON_Y + H * 0.025;
   willowSide = random() > 0.5 ? 1 : -1;
   willowX = willowSide === 1 ? random(W * 0.68, W * 0.82) : random(W * 0.18, W * 0.32);
   willowVines = [];
 
   drawSky();
-  drawStars();
+  Shared.drawStars(W, H, 1, { count: 90, maxY: HORIZON_Y * 0.42 / H });
   drawClouds();
   drawHorizonGlow();
   drawTreeLine();
@@ -54,15 +90,13 @@ function draw() {
   drawFog();
   drawDragonflies();
   drawFireflies();
-  drawPCBAccents();
-  drawGrain();
+  Shared.drawPCBAccents(W, H, 1, 'GEN-ART // POND v1');
+  Shared.drawGrain(W, H, 1, { colored: true, maxAlpha: 10 });
 }
 
 // ─── TWILIGHT SKY ───
 function drawSky() {
-  noStroke();
-  for (let y = 0; y <= HORIZON_Y; y++) {
-    let t = y / HORIZON_Y;
+  Shared.drawSkyGradient(W, H, 1, (t) => {
     let r, g, b;
     if (t < 0.3) {
       let st = t / 0.3;
@@ -90,9 +124,8 @@ function drawSky() {
       g = lerp(120, 155, st);
       b = lerp(45, 55, st);
     }
-    fill(r, g, b);
-    rect(0, y, W, 1);
-  }
+    return { r, g, b };
+  }, { yMax: HORIZON_Y });
 }
 
 // ─── HORIZON GLOW ───
@@ -104,23 +137,6 @@ function drawHorizonGlow() {
     let a = (1 - d * d) * 30;
     fill(255, 150, 50, a);
     rect(0, y, W, 1);
-  }
-}
-
-// ─── STARS ───
-function drawStars() {
-  noStroke();
-  let maxY = HORIZON_Y * 0.42;
-  for (let i = 0; i < 90; i++) {
-    let sx = random(W);
-    let sy = random(maxY);
-    let bright = random(60, 255);
-    let sz = random(0.5, 2.0);
-    // Soft glow
-    fill(200, 210, 255, bright * 0.12);
-    ellipse(sx, sy, sz * 5, sz * 5);
-    fill(230, 235, 255, bright);
-    ellipse(sx, sy, sz, sz);
   }
 }
 
@@ -224,7 +240,7 @@ function drawPond() {
 // ─── WILLOW TREE (KEY FEATURE) ───
 function drawWillowTree() {
   let baseY = WATER_Y + 15;
-  let trunkH = random(300, 370);
+  let trunkH = random(H * 0.375, H * 0.46);
   let trunkBaseW = random(45, 60);
   let topY = baseY - trunkH;
   
@@ -897,51 +913,9 @@ function drawFrog(x, y) {
 }
 
 // ─── PCB ACCENTS ───
-function drawPCBAccents() {
-  // Subtle vias
-  for (let i = 0; i < 3; i++) {
-    let vx = random(W);
-    let vy = random(H);
-    noFill();
-    stroke(180, 160, 80, 7);
-    strokeWeight(0.8);
-    ellipse(vx, vy, 7, 7);
-    noStroke();
-    fill(180, 160, 80, 4);
-    ellipse(vx, vy, 3, 3);
-  }
-  
-  // Trace along shore
-  stroke(180, 160, 80, 5);
-  strokeWeight(0.4);
-  noFill();
-  beginShape();
-  for (let x = W * 0.08; x < W * 0.92; x += 15) {
-    let ny = WATER_Y + (noise(x * 0.006, seed + 50) - 0.5) * 18 + 2;
-    curveVertex(x, ny);
-  }
-  endShape();
-  
-  // Label
-  noStroke();
-  fill(180, 170, 130, 18);
-  textFont('monospace');
-  textSize(9);
-  textAlign(RIGHT, BOTTOM);
-  text('GEN-ART // POND v1', W - 15, H - 10);
-  text('seed:' + seed, W - 15, H - 22);
-}
-
-// ─── FILM GRAIN ───
-function drawGrain() {
-  noStroke();
-  for (let i = 0; i < 2500; i++) {
-    let gx = random(W);
-    let gy = random(H);
-    let gb = random(120, 255);
-    fill(gb, gb, gb, random(3, 10));
-    rect(gx, gy, 1, 1);
-  }
+function keyPressed() {
+  if (key === ' ') Shared.regenerate(generate);
+  if (key === 's' || key === 'S') Shared.saveHiRes('enchanted-pond', generate);
 }
 </script>
 </body>

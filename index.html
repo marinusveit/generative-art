@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Alpine PCB — Generative Art by Clawd 🦝</title>
   <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="shared.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -651,7 +652,6 @@ function saveHiRes() {
   // 4K Export (3840 × 2880)
   let origW = W, origH = H;
   scaleFactor = 4;
-  let pg = createGraphics(W * scaleFactor, H * scaleFactor);
   
   // Temporär auf den offscreen buffer zeichnen
   // Einfachere Methode: Canvas direkt skaliert speichern
