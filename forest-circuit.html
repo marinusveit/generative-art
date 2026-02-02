@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<title>Forest Circuit v3 – Mystischer Nadelwald</title>
+<title>Forest Circuit v6 – Mystischer Nadelwald</title>
 <script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
 <style>
   body { margin: 0; background: #000; display: flex; flex-direction: column; align-items: center; }
@@ -283,26 +283,67 @@ function drawTree(x, y, h, brightness, detailed) {
     collectBirch(x, y, h, brightness, maxDepth, wind, branches, leaves, detailed, tc);
   }
 
-  // Pass 1: Draw branches as TAPERED QUADS (not lines!)
+  // Pass 1: Draw branches as ORGANIC SHAPES (bezier edges + noise wobble)
   noStroke();
   for (let b of branches) {
     fill(b.r, b.g, b.bCol, b.a);
-    // Each branch = trapezoid (wide at start, narrow at end)
     let dx = b.x2 - b.x1;
     let dy = b.y2 - b.y1;
     let len = sqrt(dx*dx + dy*dy);
     if (len < 0.5) continue;
-    // Perpendicular direction for width
     let px = -dy / len;
     let py = dx / len;
-    let w1 = b.w1 || b.w; // Width at start
-    let w2 = b.w2 !== undefined ? b.w2 : b.w * 0.7; // Width at end (tapered)
-    beginShape();
-    vertex(b.x1 + px * w1/2, b.y1 + py * w1/2);
-    vertex(b.x1 - px * w1/2, b.y1 - py * w1/2);
-    vertex(b.x2 - px * w2/2, b.y2 - py * w2/2);
-    vertex(b.x2 + px * w2/2, b.y2 + py * w2/2);
-    endShape(CLOSE);
+    let w1 = b.w1 || b.w;
+    let w2 = b.w2 !== undefined ? b.w2 : b.w * 0.7;
+
+    if (w1 > 3 && len > 8) {
+      // Organic shape: subdivide into segments with noise wobble
+      let segs = max(3, floor(len / 6));
+      beginShape();
+      // Left edge (bottom to top)
+      for (let i = 0; i <= segs; i++) {
+        let t = i / segs;
+        let mx = lerp(b.x1, b.x2, t);
+        let my = lerp(b.y1, b.y2, t);
+        let w = lerp(w1, w2, t);
+        // Noise wobble perpendicular to branch direction
+        let wobble = (noise(mx * 0.08 + my * 0.05 + b.x1) - 0.5) * w * 0.3;
+        vertex(mx + px * (w/2 + wobble), my + py * (w/2 + wobble));
+      }
+      // Right edge (top to bottom)
+      for (let i = segs; i >= 0; i--) {
+        let t = i / segs;
+        let mx = lerp(b.x1, b.x2, t);
+        let my = lerp(b.y1, b.y2, t);
+        let w = lerp(w1, w2, t);
+        let wobble = (noise(mx * 0.08 + my * 0.05 + b.y1 + 99) - 0.5) * w * 0.3;
+        vertex(mx - px * (w/2 + wobble), my - py * (w/2 + wobble));
+      }
+      endShape(CLOSE);
+
+      // Bark texture lines on thick branches
+      if (w1 > 5) {
+        stroke(b.r * 0.7, b.g * 0.7, b.bCol * 0.7, b.a * 0.15);
+        strokeWeight(0.3);
+        for (let k = 0; k < floor(len / 10); k++) {
+          let t = random(0.05, 0.95);
+          let mx = lerp(b.x1, b.x2, t);
+          let my = lerp(b.y1, b.y2, t);
+          let w = lerp(w1, w2, t) * 0.35;
+          line(mx + px*w*random(-0.8,0.8), my + py*w*random(-0.8,0.8),
+               mx + px*w*random(-0.8,0.8) + dx/len*random(2,6), my + py*w*random(-0.8,0.8) + dy/len*random(2,6));
+        }
+        noStroke();
+      }
+    } else {
+      // Thin branches: simple tapered quad (fast)
+      beginShape();
+      vertex(b.x1 + px * w1/2, b.y1 + py * w1/2);
+      vertex(b.x1 - px * w1/2, b.y1 - py * w1/2);
+      vertex(b.x2 - px * w2/2, b.y2 - py * w2/2);
+      vertex(b.x2 + px * w2/2, b.y2 + py * w2/2);
+      endShape(CLOSE);
+    }
   }
 
   // Pass 2: Leaves (dark first for depth)
@@ -310,7 +351,33 @@ function drawTree(x, y, h, brightness, detailed) {
   noStroke();
   for (let l of leaves) {
     fill(l.r, l.g, l.bCol, l.a);
-    circle(l.x, l.y, l.s);
+    if (l.angle !== undefined) {
+      // Deciduous: small quad leaf oriented along branch
+      let s2 = l.s * 0.5;
+      let ca = cos(l.angle), sa = sin(l.angle);
+      let px = -sa * s2 * 0.55, py = ca * s2 * 0.55; // perpendicular
+      quad(
+        l.x + ca * s2, l.y + sa * s2,       // tip
+        l.x + px,      l.y + py,             // side1
+        l.x - ca * s2 * 0.6, l.y - sa * s2 * 0.6, // base
+        l.x - px,      l.y - py              // side2
+      );
+    } else if (l.teardrop) {
+      // Birch: small teardrop leaf (triangle-ish quad)
+      let s2 = l.s * 0.55;
+      let ca = cos(l.angle2), sa = sin(l.angle2);
+      let px = -sa * s2 * 0.45, py = ca * s2 * 0.45;
+      // Pointed tip + wider base = teardrop
+      quad(
+        l.x + ca * s2 * 1.2, l.y + sa * s2 * 1.2,  // pointed tip
+        l.x + px * 0.9,       l.y + py * 0.9,        // side1
+        l.x - ca * s2 * 0.4,  l.y - sa * s2 * 0.4,   // base
+        l.x - px * 0.9,       l.y - py * 0.9          // side2
+      );
+    } else {
+      // Conifer needles: circle dots
+      circle(l.x, l.y, l.s);
+    }
   }
 }
 
@@ -352,18 +419,22 @@ function collectConiferBranch(x, y, angle, len, maxD, d, bright, parentW, branch
   let endW = parentW * 0.72; // Taper along branch
   let alpha = lerp(255, 100, d/maxD) * bright;
 
+  // Bark color progression for conifers
+  let cBarkR = tc.barkR*bright*0.9 + d * 2.5;
+  let cBarkG = tc.barkG*bright*0.85 + d * 1.8;
+  let cBarkB = tc.barkB*bright*0.9 + d * 1.2;
   branches.push({x1:x, y1:y, x2:endX, y2:endY,
-    r:tc.barkR*bright*0.9, g:tc.barkG*bright*0.85, bCol:tc.barkB*bright*0.9,
+    r:cBarkR, g:cBarkG, bCol:cBarkB,
     a:alpha, w1:parentW, w2:endW});
 
-  // Dense needles along last 3 depth levels
-  if (d >= maxD - 3) {
-    let density = d >= maxD-1 ? random(8,16) : (d >= maxD-2 ? random(5,10) : random(2,5));
+  // Dense needles along last 4 depth levels
+  if (d >= maxD - 4) {
+    let density = d >= maxD-1 ? random(8,16) : (d >= maxD-2 ? random(5,10) : random(2,6));
     for (let j = 0; j < density; j++) {
       let t = random(0.15, 1.0);
       let lx = lerp(x, endX, t) + random(-len*0.25, len*0.25);
       let ly = lerp(y, endY, t) + random(-len*0.25, len*0.2);
-      let ls = random(1.2, 3.5) * min(1, bright+0.3);
+      let ls = random(1.2, 3.5) * min(1, bright+0.5);
       let lightFactor = (lx > treeX) ? 1.15 : 0.85;
       let gVal = (48*bright + random(12,38) + tc.hueShift) * tc.saturation * lightFactor;
       let rVal = (12*bright + 7 + max(0, tc.hueShift*0.3)) * tc.brightness;
@@ -417,21 +488,26 @@ function collectDeciduousBranch(x, y, angle, len, maxD, d, bright, parentW, wind
   let midAngle = angle + random(-0.12, 0.12) + wind*0.2;
   let endX = x + cos(midAngle) * len;
   let endY = y + sin(midAngle) * len;
-  let endW = parentW * 0.7; // Taper
+  let endW = parentW * 0.7;
+
+  // Bark color progression: lighter with depth
+  let barkR = tc.barkR * bright + d * 3;
+  let barkG = tc.barkG * bright + d * 2;
+  let barkB = tc.barkB * bright + d * 1.5;
 
   // Tapered branch quad
   branches.push({x1:x, y1:y, x2:endX, y2:endY,
-    r:tc.barkR*bright, g:tc.barkG*bright, bCol:tc.barkB*bright,
+    r:barkR, g:barkG, bCol:barkB,
     a:lerp(255,120,d/maxD), w1:parentW, w2:endW});
 
-  // Dense leaves at last 3 depth levels
-  if (d >= maxD - 3) {
-    let density = d >= maxD-1 ? floor(random(12,22)) : (d >= maxD-2 ? floor(random(6,12)) : floor(random(3,6)));
+  // Dense leaves at last 4 depth levels — quad-shaped
+  if (d >= maxD - 4) {
+    let density = d >= maxD-1 ? floor(random(14,24)) : (d >= maxD-2 ? floor(random(7,14)) : floor(random(3,7)));
     let spread = len * 0.4;
     for (let j = 0; j < density; j++) {
       let lx = endX + random(-spread, spread);
       let ly = endY + random(-spread, spread*0.7);
-      let ls = random(1.5, 4.5) * min(1, bright+0.2);
+      let ls = random(1.8, 5.0) * min(1, bright+0.5);
       let lightFactor = (lx > treeX) ? random(1.05,1.25) : random(0.75,0.95);
       let heightBoost = max(0, (endY-ly) * 0.15);
       let gVal = (48*bright + random(8,35) + tc.hueShift + heightBoost) * tc.saturation * lightFactor;
@@ -439,21 +515,39 @@ function collectDeciduousBranch(x, y, angle, len, maxD, d, bright, parentW, wind
       let bVal = (20*bright + 4 - max(0, tc.hueShift*0.2)) * tc.brightness;
       if (random() < 0.15) gVal *= random(0.7, 0.85);
       if (random() < 0.1) gVal *= random(1.15, 1.3);
-      leaves.push({x:lx, y:ly, r:rVal, g:gVal, bCol:bVal, a:random(60,170)*bright, s:ls});
+      // Quad leaf with angle following branch direction
+      leaves.push({x:lx, y:ly, r:rVal, g:gVal, bCol:bVal, a:random(60,170)*bright, s:ls,
+        angle: midAngle + random(-0.5, 0.5)});
     }
   }
 
   if (d >= maxD) return;
 
+  // Midpoint branching: ~45% chance a sub-branch from the MIDDLE of this segment
+  if (d > 0 && d < maxD - 2 && random() < 0.45) {
+    let mt = random(0.35, 0.65);
+    let mx = lerp(x, endX, mt);
+    let my = lerp(y, endY, mt);
+    let mW = lerp(parentW, endW, mt) * random(0.35, 0.5);
+    let side = random() < 0.5 ? -1 : 1;
+    let mAngle = midAngle + side * random(0.4, 0.9) + random(-0.12, 0.12);
+    if (d > 1 && sin(mAngle) > -0.15) mAngle -= 0.12;
+    collectDeciduousBranch(mx, my, mAngle,
+      len*random(0.25, 0.45), maxD, d+2, bright, mW, wind, branches, leaves, tc, treeX);
+  }
+
   // Da Vinci split: children share parent cross-section
   let numBranches = d < 2 ? floor(random(2,4)) : floor(random(2,3));
   let spreadA = map(d, 0, maxD, 0.3, 0.75);
+  // More angle jitter at deep levels
+  let jitterRange = d > 3 ? 0.35 : 0.22;
   for (let i = 0; i < numBranches; i++) {
-    let cAngle = midAngle + (i-(numBranches-1)/2)*spreadA + random(-0.22,0.22);
+    let cAngle = midAngle + (i-(numBranches-1)/2)*spreadA + random(-jitterRange, jitterRange);
     if (d > 1 && sin(cAngle) > -0.15) cAngle -= 0.12;
     let childW = daVinciWidth(endW, numBranches);
+    // Asymmetric branch length range (wider than before, but capped to avoid runaway)
     collectDeciduousBranch(endX, endY, cAngle,
-      len*random(0.55,0.8), maxD, d+1, bright, childW, wind, branches, leaves, tc, treeX);
+      len*random(0.5, 0.95), maxD, d+1, bright, childW, wind, branches, leaves, tc, treeX);
   }
 }
 
@@ -465,11 +559,15 @@ function collectBirch(x, y, h, bright, maxD, wind, branches, leaves, detailed, t
   let topY = y - trunkLen;
   let topW = trunkW * 0.5; // Strong taper for birch
 
-  // Tapered white trunk
-  let barkBright = bright * 1.1;
+  // Birch trunk: silvery-grey, NOT bright white
+  // Even foreground birches should be muted in a dark forest
+  let barkBase = bright * bright;
+  let bR = lerp(35, 155, barkBase);  // Max 155, not 215!
+  let bG = lerp(33, 150, barkBase);
+  let bB = lerp(30, 135, barkBase);
   branches.push({x1:x, y1:y, x2:topX, y2:topY,
-    r:lerp(155,215,barkBright), g:lerp(150,210,barkBright), bCol:lerp(135,195,barkBright),
-    a:220*bright, w1:trunkW, w2:topW});
+    r:bR, g:bG, bCol:bB,
+    a:min(255, 100 + 120*bright), w1:trunkW, w2:topW});
 
   // Bark marks drawn as leaves (dark horizontal dashes ON the trunk)
   if (detailed) {
@@ -484,17 +582,17 @@ function collectBirch(x, y, h, bright, maxD, wind, branches, leaves, detailed, t
   }
 
   // Side branches emerge from trunk naturally (width = fraction of trunk at that point)
-  let numMain = floor(random(4, 7));
+  let numMain = floor(random(5, 8));
   for (let i = 0; i < numMain; i++) {
-    let t = random(0.25, 0.95);
+    let t = random(0.2, 0.92);
     let bx = lerp(x, topX, t);
     let by = lerp(y, topY, t);
-    let branchW = lerp(trunkW, topW, t) * random(0.3, 0.5); // Branch width proportional to trunk
+    let branchW = lerp(trunkW, topW, t) * random(0.3, 0.55);
     let side = random() < 0.5 ? -1 : 1;
     let bAngle = side * random(0.35, 1.1) + random(-0.12, 0.12);
-    collectBirchBranch(bx, by, bAngle, h*random(0.05,0.13), min(maxD-1,5), 0, bright, branchW, branches, leaves, tc, x);
+    collectBirchBranch(bx, by, bAngle, h*random(0.08,0.18), min(maxD-1,5), 0, bright, branchW, branches, leaves, tc, x);
   }
-  collectBirchBranch(topX, topY, -HALF_PI+random(-0.3,0.3), h*0.09, min(maxD,5), 0, bright, topW*0.7, branches, leaves, tc, x);
+  collectBirchBranch(topX, topY, -HALF_PI+random(-0.3,0.3), h*0.12, min(maxD,5), 0, bright, topW*0.7, branches, leaves, tc, x);
 }
 
 function collectBirchBranch(x, y, angle, len, maxD, d, bright, parentW, branches, leaves, tc, treeX) {
@@ -503,33 +601,51 @@ function collectBirchBranch(x, y, angle, len, maxD, d, bright, parentW, branches
   let endY = y + sin(angle) * len + len * 0.15;
   let endW = parentW * 0.68;
 
-  // Birch branches: dark brown (not white!)
+  // Bark color progression: lighter with depth
+  let barkR = 65 * bright + d * 3;
+  let barkG = 50 * bright + d * 2;
+  let barkB = 35 * bright + d * 1.5;
+
   branches.push({x1:x, y1:y, x2:endX, y2:endY,
-    r:65*bright, g:50*bright, bCol:35*bright,
+    r:barkR, g:barkG, bCol:barkB,
     a:lerp(180,70,d/maxD), w1:parentW, w2:endW});
 
-  // Small leaves
-  if (d >= maxD - 3) {
-    let density = d >= maxD-1 ? floor(random(8,16)) : (d >= maxD-2 ? floor(random(4,9)) : floor(random(2,4)));
+  // Teardrop leaves for birch (start earlier for fuller canopy)
+  if (d >= maxD - 4) {
+    let density = d >= maxD-1 ? floor(random(10,18)) : (d >= maxD-2 ? floor(random(5,10)) : floor(random(2,5)));
     for (let j = 0; j < density; j++) {
       let spread = len * 0.35;
       let lx = endX + random(-spread, spread);
       let ly = endY + random(-spread*0.5, spread*0.8);
-      let ls = random(1.2, 3.5) * min(1, bright+0.2);
+      let ls = random(1.5, 4.0) * min(1, bright+0.5);
       let lightFactor = (lx > treeX) ? 1.12 : 0.88;
       let gVal = (55*bright + random(15,32) + tc.hueShift) * tc.saturation * lightFactor;
       leaves.push({x:lx, y:ly,
         r:(22*bright+8)*tc.brightness, g:gVal, bCol:(24*bright+5)*tc.brightness,
-        a:random(55,140)*bright, s:ls});
+        a:random(55,140)*bright, s:ls,
+        teardrop: true, angle2: angle + random(-0.7, 0.7) + HALF_PI});
     }
   }
 
   if (d >= maxD) return;
+
+  // Midpoint branching: ~45% chance
+  if (d > 0 && d < maxD - 2 && random() < 0.45) {
+    let mt = random(0.35, 0.65);
+    let mx = lerp(x, endX, mt);
+    let my = lerp(y, endY, mt);
+    let mW = lerp(parentW, endW, mt) * random(0.3, 0.45);
+    let side = random() < 0.5 ? -1 : 1;
+    let mAngle = angle + side * random(0.4, 0.85) + 0.12;
+    collectBirchBranch(mx, my, mAngle, len*random(0.25, 0.4), maxD, d+2, bright, mW, branches, leaves, tc, treeX);
+  }
+
   let num = floor(random(2, 4));
+  let jitterRange = d > 3 ? 0.65 : 0.5;
   for (let i = 0; i < num; i++) {
-    let cAngle = angle + random(-0.5, 0.5) + 0.12;
+    let cAngle = angle + random(-jitterRange, jitterRange) + 0.12;
     let childW = daVinciWidth(endW, num);
-    collectBirchBranch(endX, endY, cAngle, len*random(0.5,0.75), maxD, d+1, bright, childW, branches, leaves, tc, treeX);
+    collectBirchBranch(endX, endY, cAngle, len*random(0.5, 0.95), maxD, d+1, bright, childW, branches, leaves, tc, treeX);
   }
 }
 
@@ -696,7 +812,7 @@ function drawPCBAccents() {
   textFont('monospace');
   textSize(7);
   textAlign(RIGHT);
-  text('GEN-ART // FOREST v3', width - 12, height - 6);
+  text('GEN-ART // FOREST v6', width - 12, height - 6);
 }
 
 // ─── Film Grain ───

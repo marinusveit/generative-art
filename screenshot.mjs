@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 
-const files = ['forest-circuit.html', 'alpine-wireframe.html', 'wave-traces.html'];
+const files = ['forest-circuit.html', 'alpine-wireframe.html', 'wave-traces.html', 'enchanted-pond.html'];
 
 const browser = await chromium.launch({ 
   headless: true,

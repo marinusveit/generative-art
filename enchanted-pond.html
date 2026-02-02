@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Enchanted Pond at Twilight – Generative Art</title>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
+<style>
+  body { margin: 0; background: #000; display: flex; flex-direction: column; align-items: center; }
+  #ui { position: fixed; top: 10px; right: 10px; z-index: 10; font-family: monospace; color: rgba(180,200,160,0.7); }
+  #ui button { background: rgba(10,20,30,0.85); color: rgb(210,200,160); border: 1px solid rgba(180,170,130,0.3); padding: 6px 14px; cursor: pointer; font-family: monospace; font-size: 11px; border-radius: 2px; }
+  #seed-display { font-size: 10px; margin-top: 4px; opacity: 0.5; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <button onclick="saveCanvas('enchanted-pond','png')">Save PNG</button>
+  <div id="seed-display"></div>
+</div>
+<script>
+let seed;
+const W = 1200, H = 800;
+const HORIZON_Y = 340;
+const WATER_Y = HORIZON_Y + 20; // water starts just below horizon area
+
+// Willow tree
+let willowX, willowSide;
+let willowVines = [];
+
+function setup() {
+  createCanvas(W, H);
+  seed = floor(random(999999));
+  randomSeed(seed);
+  noiseSeed(seed);
+  document.getElementById('seed-display').textContent = 'Seed: ' + seed;
+  noLoop();
+}
+
+function draw() {
+  willowSide = random() > 0.5 ? 1 : -1;
+  willowX = willowSide === 1 ? random(W * 0.68, W * 0.82) : random(W * 0.18, W * 0.32);
+  willowVines = [];
+
+  drawSky();
+  drawStars();
+  drawClouds();
+  drawHorizonGlow();
+  drawTreeLine();
+  drawPond();
+  drawWillowTree();
+  drawWillowReflection();
+  drawKoiFish();
+  drawLilyPads();
+  drawReeds();
+  drawFog();
+  drawDragonflies();
+  drawFireflies();
+  drawPCBAccents();
+  drawGrain();
+}
+
+// ─── TWILIGHT SKY ───
+function drawSky() {
+  noStroke();
+  for (let y = 0; y <= HORIZON_Y; y++) {
+    let t = y / HORIZON_Y;
+    let r, g, b;
+    if (t < 0.3) {
+      let st = t / 0.3;
+      r = lerp(8, 22, st);
+      g = lerp(8, 12, st);
+      b = lerp(48, 62, st);
+    } else if (t < 0.55) {
+      let st = (t - 0.3) / 0.25;
+      r = lerp(22, 74, st);
+      g = lerp(12, 28, st);
+      b = lerp(62, 58, st);
+    } else if (t < 0.75) {
+      let st = (t - 0.55) / 0.2;
+      r = lerp(74, 180, st);
+      g = lerp(28, 65, st);
+      b = lerp(58, 40, st);
+    } else if (t < 0.9) {
+      let st = (t - 0.75) / 0.15;
+      r = lerp(180, 220, st);
+      g = lerp(65, 120, st);
+      b = lerp(40, 45, st);
+    } else {
+      let st = (t - 0.9) / 0.1;
+      r = lerp(220, 240, st);
+      g = lerp(120, 155, st);
+      b = lerp(45, 55, st);
+    }
+    fill(r, g, b);
+    rect(0, y, W, 1);
+  }
+}
+
+// ─── HORIZON GLOW ───
+function drawHorizonGlow() {
+  noStroke();
+  // Warm glow band at horizon
+  for (let y = HORIZON_Y - 40; y < HORIZON_Y + 30; y++) {
+    let d = abs(y - HORIZON_Y) / 40;
+    let a = (1 - d * d) * 30;
+    fill(255, 150, 50, a);
+    rect(0, y, W, 1);
+  }
+}
+
+// ─── STARS ───
+function drawStars() {
+  noStroke();
+  let maxY = HORIZON_Y * 0.42;
+  for (let i = 0; i < 90; i++) {
+    let sx = random(W);
+    let sy = random(maxY);
+    let bright = random(60, 255);
+    let sz = random(0.5, 2.0);
+    // Soft glow
+    fill(200, 210, 255, bright * 0.12);
+    ellipse(sx, sy, sz * 5, sz * 5);
+    fill(230, 235, 255, bright);
+    ellipse(sx, sy, sz, sz);
+  }
+}
+
+// ─── CLOUDS ───
+function drawClouds() {
+  noStroke();
+  for (let c = 0; c < 3; c++) {
+    let cy = random(HORIZON_Y * 0.25, HORIZON_Y * 0.65);
+    let cx = random(100, W - 100);
+    let cw = random(180, 400);
+    let warmth = map(cy, 0, HORIZON_Y, 0, 1);
+    for (let i = 0; i < 20; i++) {
+      let px = cx + random(-cw / 2, cw / 2);
+      let py = cy + random(-4, 4);
+      let ps = random(30, 70);
+      fill(
+        lerp(70, 170, warmth),
+        lerp(50, 90, warmth),
+        lerp(90, 70, warmth),
+        random(4, 12)
+      );
+      ellipse(px, py, ps, ps * 0.2);
+    }
+  }
+}
+
+// ─── TREELINE ───
+function drawTreeLine() {
+  noStroke();
+  let baseY = HORIZON_Y + 8;
+  
+  // Dark forest silhouette band - softer gradient
+  for (let y = HORIZON_Y - 5; y < baseY + 15; y++) {
+    let t = map(y, HORIZON_Y - 5, baseY + 15, 0, 1);
+    fill(6, 10, 12, lerp(50, 255, t));
+    rect(0, y, W, 1);
+  }
+  
+  for (let i = 0; i < 35; i++) {
+    let tx = (i / 35) * W + random(-15, 15);
+    let th = random(25, 70);
+    let tw = random(6, 16);
+    let darkness = random(4, 14);
+    fill(darkness, darkness + random(2, 6), darkness + random(0, 3));
+    // Triangle tree
+    triangle(tx, baseY - th, tx - tw, baseY + 3, tx + tw, baseY + 3);
+    // Some with visible trunk
+    if (random() < 0.5) {
+      fill(darkness - 2, darkness, darkness - 2);
+      rect(tx - 1.5, baseY, 3, 6);
+    }
+  }
+}
+
+// ─── POND / WATER ───
+function drawPond() {
+  noStroke();
+  
+  for (let y = WATER_Y; y < H; y++) {
+    let t = (y - WATER_Y) / (H - WATER_Y);
+    // Sky reflection fading into deep water
+    let skyRef = max(0, 1 - t * 5); // strong at top, fades quickly
+    let r = lerp(10, 6, t) + skyRef * 55;
+    let g = lerp(26, 18, t) + skyRef * 20;
+    let b = lerp(35, 25, t) + skyRef * 8;
+    fill(r, g, b);
+    rect(0, y, W, 1);
+  }
+  
+  // Ripple lines
+  stroke(20, 38, 48, 20);
+  for (let y = WATER_Y + 8; y < H; y += random(4, 10)) {
+    let t = (y - WATER_Y) / (H - WATER_Y);
+    strokeWeight(random(0.3, 0.8));
+    stroke(
+      lerp(18, 8, t) + 8,
+      lerp(36, 22, t) + 8,
+      lerp(46, 30, t) + 8,
+      random(12, 30)
+    );
+    noFill();
+    beginShape();
+    for (let x = -20; x < W + 20; x += 15) {
+      let ny = y + noise(x * 0.004, y * 0.015, seed) * 3 - 1.5;
+      curveVertex(x, ny);
+    }
+    endShape();
+  }
+  
+  // Horizon glow reflection (warm highlights)
+  noStroke();
+  for (let i = 0; i < 50; i++) {
+    let rx = random(W * 0.15, W * 0.85);
+    let ry = random(WATER_Y, WATER_Y + 50);
+    let rs = random(1, 4);
+    fill(255, 160, 60, random(4, 15));
+    ellipse(rx, ry, rs * random(3, 8), rs);
+  }
+}
+
+// ─── WILLOW TREE (KEY FEATURE) ───
+function drawWillowTree() {
+  let baseY = WATER_Y + 15;
+  let trunkH = random(300, 370);
+  let trunkBaseW = random(45, 60);
+  let topY = baseY - trunkH;
+  
+  push();
+  
+  // === TRUNK: Line-by-line rendering ===
+  let darkBark =  [48, 34, 20];
+  let midBark =   [65, 48, 30];
+  let lightBark = [85, 65, 42];
+  let mossCol =   [35, 72, 30];
+  
+  // Draw from bottom to top for natural overlap
+  for (let y = baseY; y > topY + trunkH * 0.25; y--) {
+    let progress = (baseY - y) / trunkH;
+    let taper = 1 - pow(progress, 1.3) * 0.75;
+    let w = trunkBaseW * taper;
+    // Organic noise
+    w += (noise(y * 0.04, seed * 0.1) - 0.5) * 12;
+    w = max(w, 4);
+    
+    let xCenter = willowX + (noise(y * 0.015, seed * 0.2) - 0.5) * 10;
+    let halfW = w / 2;
+    
+    let isMoss = random() < 0.06;
+    let knotBump = noise(y * 0.08, seed * 0.3) > 0.72 ? random(2, 5) : 0;
+    
+    // Left highlight
+    let lc = isMoss ? mossCol : lightBark;
+    stroke(lc[0] + knotBump, lc[1] + knotBump, lc[2]);
+    strokeWeight(1);
+    line(xCenter - halfW, y, xCenter - halfW * 0.25, y);
+    
+    // Center midtone
+    let mc = isMoss ? [mossCol[0] - 8, mossCol[1] - 4, mossCol[2]] : midBark;
+    stroke(mc[0], mc[1], mc[2]);
+    line(xCenter - halfW * 0.25, y, xCenter + halfW * 0.25, y);
+    
+    // Right shadow
+    let dc = isMoss ? [mossCol[0] - 18, mossCol[1] - 8, mossCol[2] - 5] : darkBark;
+    stroke(dc[0], dc[1], dc[2]);
+    line(xCenter + halfW * 0.25, y, xCenter + halfW + knotBump, y);
+  }
+  
+  // === ROOT FLARE at base ===
+  noFill();
+  for (let r = 0; r < 4; r++) {
+    let rAngle = random(-0.8, 0.8);
+    let rLen = random(30, 60);
+    strokeWeight(random(3, 7));
+    stroke(darkBark[0], darkBark[1], darkBark[2]);
+    let rx = willowX + rAngle * 30;
+    beginShape();
+    curveVertex(rx, baseY);
+    curveVertex(rx, baseY);
+    curveVertex(rx + rAngle * rLen * 0.5, baseY + 5);
+    curveVertex(rx + rAngle * rLen, baseY + 10);
+    curveVertex(rx + rAngle * rLen, baseY + 10);
+    endShape();
+  }
+  
+  // === MAIN BRANCHES ===
+  let numBranches = floor(random(4, 7));
+  let branchStartY = topY + trunkH * 0.3;
+  
+  for (let b = 0; b < numBranches; b++) {
+    let spreadAngle = map(b, 0, numBranches - 1, -0.55, 0.55) + random(-0.12, 0.12);
+    let bLen = random(120, 220);
+    let startY = branchStartY + random(-15, 35);
+    let startX = willowX + random(-6, 6);
+    
+    // Branch curves upward then outward
+    let midX = startX + sin(spreadAngle) * bLen * 0.5;
+    let midY = startY - bLen * 0.35;
+    let endX = startX + sin(spreadAngle) * bLen;
+    let endY = startY - bLen * 0.2 + random(-20, 10);
+    
+    // Draw thick branch with decreasing weight
+    let steps = 25;
+    for (let s = 0; s < steps; s++) {
+      let t = s / steps;
+      let t2 = (s + 1) / steps;
+      
+      let px = bezierPoint(startX, midX, midX, endX, t);
+      let py = bezierPoint(startY, midY - 20, midY, endY, t);
+      let px2 = bezierPoint(startX, midX, midX, endX, t2);
+      let py2 = bezierPoint(startY, midY - 20, midY, endY, t2);
+      
+      let bw = lerp(14, 3, t) + noise(s * 0.3, b) * 2;
+      // 3-tone even on branches
+      let shade = noise(s * 0.2, b * 5);
+      stroke(
+        lerp(darkBark[0], lightBark[0], shade),
+        lerp(darkBark[1], lightBark[1], shade),
+        lerp(darkBark[2], lightBark[2], shade)
+      );
+      strokeWeight(bw);
+      line(px, py, px2, py2);
+    }
+    
+    // === HANGING VINES (Weeping branches) ===
+    let numVines = floor(random(12, 22));
+    for (let v = 0; v < numVines; v++) {
+      let vt = random(0.1, 1.0);
+      let vx = bezierPoint(startX, midX, midX, endX, vt) + random(-15, 15);
+      let vy = bezierPoint(startY, midY - 20, midY, endY, vt);
+      let vineLen = random(120, 320);
+      
+      // Cap vine length: don't go way past water
+      let maxVY = WATER_Y + random(-5, 25);
+      if (vy + vineLen > maxVY) vineLen = maxVY - vy;
+      if (vineLen < 30) continue;
+      
+      let wobbleOff = random(100);
+      let wobbleAmp = random(12, 30);
+      
+      // Green color variation
+      let gType = floor(random(4));
+      let leafR, leafGBase, leafGBright, leafB;
+      if (gType === 0) { leafR = 20; leafGBase = 55; leafGBright = 110; leafB = 20; }      // dark green
+      else if (gType === 1) { leafR = 35; leafGBase = 80; leafGBright = 140; leafB = 25; }  // medium green
+      else if (gType === 2) { leafR = 50; leafGBase = 90; leafGBright = 135; leafB = 30; }  // yellow-green
+      else { leafR = 25; leafGBase = 65; leafGBright = 120; leafB = 18; }                    // forest green
+      
+      noFill();
+      let points = [];
+      
+      // Build vine points
+      for (let i = 0; i <= 24; i++) {
+        let it = i / 24;
+        let ix = vx + (noise(i * 0.15 + wobbleOff, v * 7, seed * 0.1) - 0.5) * wobbleAmp * (0.5 + it);
+        let iy = vy + vineLen * it;
+        points.push({ x: ix, y: iy });
+      }
+      
+      // Draw vine stem
+      for (let i = 0; i < points.length - 1; i++) {
+        let it = i / (points.length - 1);
+        let sw = lerp(1.6, 0.2, it);
+        let alpha = lerp(200, 80, it);
+        stroke(leafR * 0.7, lerp(leafGBase, leafGBright, it * 0.3) * 0.6, leafB * 0.5, alpha);
+        strokeWeight(sw);
+        line(points[i].x, points[i].y, points[i + 1].x, points[i + 1].y);
+      }
+      
+      willowVines.push(points);
+      
+      // Leaf clusters along vine
+      noStroke();
+      for (let lc = 0; lc < floor(random(4, 10)); lc++) {
+        let lt = random(0.15, 1.0);
+        let li = floor(lt * (points.length - 1));
+        let lp = points[min(li, points.length - 1)];
+        
+        let numLeaves = floor(random(2, 5));
+        for (let leaf = 0; leaf < numLeaves; leaf++) {
+          let lg = lerp(leafGBase, leafGBright, random());
+          fill(leafR + random(-5, 10), lg, leafB + random(-3, 5), random(130, 210));
+          let lx = lp.x + random(-6, 6);
+          let ly = lp.y + random(-4, 4);
+          // Tiny leaf shapes
+          push();
+          translate(lx, ly);
+          rotate(random(TWO_PI));
+          ellipse(0, 0, random(3, 7), random(5, 11));
+          pop();
+        }
+      }
+    }
+  }
+  
+  // Crown mass (soft foliage cloud behind branches)
+  noStroke();
+  let crownY = topY + trunkH * 0.2;
+  for (let f = 0; f < 50; f++) {
+    let fx = willowX + random(-60, 60);
+    let fy = crownY + random(-25, 25);
+    fill(random(18, 40), random(50, 95), random(15, 30), random(25, 55));
+    ellipse(fx, fy, random(12, 35), random(8, 22));
+  }
+  
+  pop();
+}
+
+// ─── WILLOW REFLECTION ───
+function drawWillowReflection() {
+  push();
+  
+  // Trunk reflection
+  noStroke();
+  for (let y = 0; y < 100; y++) {
+    let ry = WATER_Y + y;
+    let w = lerp(45, 15, y / 100);
+    let dx = (noise(y * 0.04, seed + 99) - 0.5) * 10;
+    fill(25, 18, 10, lerp(30, 5, y / 100));
+    rect(willowX - w / 2 + dx, ry, w, 1);
+  }
+  
+  // Vine reflections
+  for (let vine of willowVines) {
+    if (vine.length < 3) continue;
+    for (let i = 0; i < vine.length - 1; i++) {
+      let p1 = vine[i];
+      let p2 = vine[i + 1];
+      
+      let ry1 = WATER_Y + (WATER_Y - p1.y) * 0.55;
+      let ry2 = WATER_Y + (WATER_Y - p2.y) * 0.55;
+      
+      if (ry1 < WATER_Y || ry2 < WATER_Y) continue;
+      if (ry1 > H - 20 || ry2 > H - 20) continue;
+      
+      let dx1 = (noise(p1.x * 0.008, ry1 * 0.015) - 0.5) * 12;
+      let dx2 = (noise(p2.x * 0.008, ry2 * 0.015) - 0.5) * 12;
+      
+      let depth = (ry1 - WATER_Y) / (H - WATER_Y);
+      stroke(12, 40, 20, lerp(28, 4, depth));
+      strokeWeight(0.6);
+      line(p1.x + dx1, ry1, p2.x + dx2, ry2);
+    }
+  }
+  
+  pop();
+}
+
+// ─── LILY PADS ───
+function drawLilyPads() {
+  let numPads = floor(random(4, 9));
+  let pads = [];
+  
+  for (let i = 0; i < numPads; i++) {
+    let lx = random(W * 0.12, W * 0.88);
+    let ly = random(WATER_Y + 50, H - 60);
+    let ls = random(18, 38);
+    let rot = random(TWO_PI);
+    
+    if (abs(lx - willowX) < 70 && ly < WATER_Y + 80) continue;
+    
+    pads.push({ x: lx, y: ly, s: ls, rot: rot });
+    
+    let perspective = map(ly, WATER_Y, H, 0.3, 0.65);
+    
+    push();
+    translate(lx, ly);
+    rotate(rot);
+    
+    // Shadow
+    noStroke();
+    fill(3, 10, 5, 25);
+    ellipse(2, 2, ls * 2.1, ls * 2.1 * perspective);
+    
+    // Pad body with V-notch
+    fill(20, 52, 20);
+    stroke(14, 38, 14);
+    strokeWeight(0.5);
+    beginShape();
+    for (let a = 0.2; a < TWO_PI - 0.2; a += 0.08) {
+      let r = ls + (noise(a * 2, i * 3) - 0.5) * 5;
+      vertex(cos(a) * r, sin(a) * r * perspective);
+    }
+    endShape(CLOSE);
+    
+    // Veins
+    stroke(16, 42, 16, 70);
+    strokeWeight(0.4);
+    for (let v = 0; v < 6; v++) {
+      let va = random(0.4, TWO_PI - 0.4);
+      line(0, 0, cos(va) * ls * 0.8, sin(va) * ls * 0.8 * perspective);
+    }
+    
+    // Darker rim
+    noFill();
+    stroke(10, 32, 10, 50);
+    strokeWeight(1.2);
+    beginShape();
+    for (let a = 0.2; a < TWO_PI - 0.2; a += 0.08) {
+      let r = ls + (noise(a * 2, i * 3) - 0.5) * 5;
+      vertex(cos(a) * r, sin(a) * r * perspective);
+    }
+    endShape(CLOSE);
+    
+    // Light highlight
+    noStroke();
+    fill(40, 75, 35, 30);
+    ellipse(-ls * 0.2, -ls * 0.1 * perspective, ls * 0.6, ls * 0.4 * perspective);
+    
+    pop();
+    
+    // Lotus (35% chance)
+    if (random() < 0.35) {
+      drawLotusFlower(lx + random(-6, 6), ly - ls * perspective * 0.25, random(10, 16));
+    }
+  }
+  
+  // Frog
+  if (pads.length > 0 && random() < 0.6) {
+    let fp = pads[floor(random(pads.length))];
+    drawFrog(fp.x, fp.y - 4);
+  }
+}
+
+function drawLotusFlower(x, y, size) {
+  push();
+  translate(x, y);
+  noStroke();
+  
+  // Outer petals
+  for (let p = 0; p < 8; p++) {
+    let angle = (p / 8) * TWO_PI + random(-0.15, 0.15);
+    let pc = random() > 0.5 ? [240, 210, 212] : [248, 228, 232];
+    fill(pc[0], pc[1], pc[2], 190);
+    push();
+    rotate(angle);
+    beginShape();
+    vertex(0, 0);
+    bezierVertex(-size * 0.28, -size * 0.45, -size * 0.12, -size * 0.95, 0, -size * 1.05);
+    bezierVertex(size * 0.12, -size * 0.95, size * 0.28, -size * 0.45, 0, 0);
+    endShape(CLOSE);
+    pop();
+  }
+  
+  // Inner petals
+  for (let p = 0; p < 5; p++) {
+    let angle = (p / 5) * TWO_PI + PI / 5;
+    fill(255, 242, 244, 210);
+    push();
+    rotate(angle);
+    beginShape();
+    vertex(0, 0);
+    bezierVertex(-size * 0.18, -size * 0.28, -size * 0.08, -size * 0.58, 0, -size * 0.65);
+    bezierVertex(size * 0.08, -size * 0.58, size * 0.18, -size * 0.28, 0, 0);
+    endShape(CLOSE);
+    pop();
+  }
+  
+  // Center
+  fill(235, 195, 70, 170);
+  ellipse(0, 0, size * 0.3, size * 0.3);
+  // Tiny dots in center
+  fill(200, 160, 40, 120);
+  for (let d = 0; d < 5; d++) {
+    ellipse(random(-2, 2), random(-2, 2), 1.5, 1.5);
+  }
+  pop();
+}
+
+// ─── KOI FISH ───
+function drawKoiFish() {
+  let numKoi = floor(random(2, 5));
+  
+  for (let i = 0; i < numKoi; i++) {
+    let kx = random(W * 0.1, W * 0.9);
+    let ky = random(WATER_Y + 35, H - 50);
+    let kAngle = random(TWO_PI);
+    let kSize = random(16, 32);
+    let depth = (ky - WATER_Y) / (H - WATER_Y);
+    let alpha = lerp(90, 30, depth);
+    
+    push();
+    translate(kx, ky);
+    rotate(kAngle);
+    noStroke();
+    
+    let koiPalettes = [
+      [[212, 80, 32], [245, 200, 180]],  // orange + white
+      [[240, 160, 64], [255, 240, 230]], // gold + cream
+      [[200, 50, 40], [245, 245, 240]],  // red + white
+    ];
+    let pal = koiPalettes[floor(random(koiPalettes.length))];
+    
+    // Body
+    fill(pal[0][0], pal[0][1], pal[0][2], alpha);
+    beginShape();
+    vertex(kSize, 0);
+    bezierVertex(kSize * 0.7, -kSize * 0.32, -kSize * 0.3, -kSize * 0.28, -kSize * 0.8, 0);
+    bezierVertex(-kSize * 0.3, kSize * 0.28, kSize * 0.7, kSize * 0.32, kSize, 0);
+    endShape(CLOSE);
+    
+    // White patch
+    fill(pal[1][0], pal[1][1], pal[1][2], alpha * 0.6);
+    ellipse(kSize * random(-0.1, 0.3), 0, kSize * 0.5, kSize * 0.2);
+    
+    // Tail
+    fill(pal[0][0], pal[0][1], pal[0][2], alpha * 0.6);
+    beginShape();
+    vertex(-kSize * 0.8, 0);
+    vertex(-kSize * 1.4, -kSize * 0.28);
+    vertex(-kSize * 1.15, 0);
+    vertex(-kSize * 1.4, kSize * 0.28);
+    endShape(CLOSE);
+    
+    // Fins (dorsal)
+    fill(pal[0][0], pal[0][1], pal[0][2], alpha * 0.4);
+    beginShape();
+    vertex(kSize * 0.1, -kSize * 0.22);
+    bezierVertex(kSize * 0.2, -kSize * 0.45, -kSize * 0.1, -kSize * 0.4, -kSize * 0.2, -kSize * 0.2);
+    endShape();
+    
+    // Eye
+    fill(10, 10, 10, alpha);
+    ellipse(kSize * 0.6, -kSize * 0.06, 2, 2);
+    
+    pop();
+  }
+}
+
+// ─── REEDS / CATTAILS ───
+function drawReeds() {
+  drawReedCluster(-10, W * 0.14, floor(random(16, 24)), -1);
+  drawReedCluster(W * 0.86, W + 10, floor(random(16, 24)), 1);
+  
+  // Shore edge line with grass
+  drawShoreGrass();
+}
+
+function drawReedCluster(xMin, xMax, count, side) {
+  for (let i = 0; i < count; i++) {
+    let rx = random(xMin, xMax);
+    let rBaseY = WATER_Y + random(-8, 12);
+    let rh = random(80, 240);
+    let lean = random(-10, 10) + side * random(-5, 8);
+    
+    // Stalk
+    let stalkg = random(45, 70);
+    stroke(random(25, 40), stalkg, random(18, 30));
+    strokeWeight(random(1.8, 3.5));
+    noFill();
+    
+    let topX = rx + lean;
+    let topY = rBaseY - rh;
+    
+    // Curved stalk
+    beginShape();
+    curveVertex(rx, rBaseY + 5);
+    curveVertex(rx, rBaseY);
+    curveVertex(rx + lean * 0.4, rBaseY - rh * 0.45);
+    curveVertex(topX, topY);
+    curveVertex(topX + lean * 0.1, topY - 5);
+    endShape();
+    
+    // Leaves along stalk
+    if (random() < 0.4) {
+      let leafY = rBaseY - rh * random(0.3, 0.7);
+      let leafX = rx + lean * random(0.2, 0.6);
+      stroke(random(28, 42), random(55, 80), random(20, 30), 180);
+      strokeWeight(1);
+      noFill();
+      let leafDir = random() > 0.5 ? 1 : -1;
+      beginShape();
+      curveVertex(leafX, leafY);
+      curveVertex(leafX, leafY);
+      curveVertex(leafX + leafDir * 15, leafY - 8);
+      curveVertex(leafX + leafDir * 30, leafY - 5);
+      curveVertex(leafX + leafDir * 30, leafY - 5);
+      endShape();
+    }
+    
+    // Cattail head
+    if (random() < 0.55) {
+      noStroke();
+      let cattailH = random(14, 24);
+      let cattailW = random(5, 9);
+      
+      // Brown cylindrical head
+      fill(random(58, 78), random(32, 48), random(14, 24));
+      for (let cy = -cattailH / 2; cy < cattailH / 2; cy++) {
+        let cw = cattailW * (1 - pow(cy / (cattailH / 2), 2) * 0.3);
+        rect(topX - cw / 2, topY + cy, cw, 1);
+      }
+      
+      // Spike
+      stroke(38, 50, 22);
+      strokeWeight(0.8);
+      line(topX, topY - cattailH / 2, topX + lean * 0.05, topY - cattailH / 2 - random(10, 18));
+    }
+  }
+}
+
+function drawShoreGrass() {
+  for (let x = 0; x < W; x += random(6, 16)) {
+    let sy = WATER_Y + (noise(x * 0.006, seed + 50) - 0.5) * 18;
+    let isEdge = x < W * 0.16 || x > W * 0.84;
+    if (!isEdge && random() > 0.25) continue;
+    
+    let numBlades = floor(random(2, 6));
+    for (let b = 0; b < numBlades; b++) {
+      stroke(random(18, 38), random(45, 72), random(12, 28), random(130, 220));
+      strokeWeight(random(0.5, 1.1));
+      let bh = random(8, 28);
+      let bx = x + random(-4, 4);
+      let lean = random(-10, 10);
+      noFill();
+      beginShape();
+      curveVertex(bx, sy);
+      curveVertex(bx, sy);
+      curveVertex(bx + lean * 0.5, sy - bh * 0.6);
+      curveVertex(bx + lean, sy - bh);
+      curveVertex(bx + lean, sy - bh);
+      endShape();
+    }
+  }
+  
+  // Shore ground fill (soft transition)
+  noStroke();
+  for (let y = WATER_Y - 8; y < WATER_Y + 10; y++) {
+    let t = map(y, WATER_Y - 8, WATER_Y + 10, 0, 1);
+    let isShore = noise(y * 0.1, seed + 60) > 0.3;
+    if (isShore) {
+      fill(18, 25, 14, lerp(0, 40, t < 0.5 ? t * 2 : 2 - t * 2));
+      rect(0, y, W, 1);
+    }
+  }
+}
+
+// ─── FOG ───
+function drawFog() {
+  noStroke();
+  for (let f = 0; f < 5; f++) {
+    let fy = random(WATER_Y - 15, WATER_Y + 70);
+    let warmth = map(fy, WATER_Y - 15, WATER_Y + 70, 0.6, 0.1);
+    
+    for (let x = -30; x < W + 30; x += 12) {
+      let fogH = noise(x * 0.003, f * 8, seed + 200) * 35 + 5;
+      let a = noise(x * 0.004, f * 4 + 1) * 10 + 2;
+      
+      fill(
+        lerp(160, 210, warmth),
+        lerp(170, 175, warmth),
+        lerp(185, 150, warmth),
+        a
+      );
+      ellipse(x, fy + (noise(x * 0.008, f * 3) - 0.5) * 25, random(35, 90), fogH);
+    }
+  }
+}
+
+// ─── DRAGONFLIES ───
+function drawDragonflies() {
+  let num = floor(random(2, 4));
+  
+  for (let i = 0; i < num; i++) {
+    let dx = random(W * 0.2, W * 0.8);
+    let dy = random(WATER_Y - 100, WATER_Y + 15);
+    let dAngle = random(-PI * 0.3, PI * 0.3);
+    let dSize = random(10, 16);
+    
+    push();
+    translate(dx, dy);
+    rotate(dAngle);
+    
+    // Abdomen (segmented)
+    for (let s = 0; s < 8; s++) {
+      let st = s / 8;
+      let sx = -st * dSize * 2;
+      let sw = lerp(3.5, 1.5, st);
+      noStroke();
+      fill(28, lerp(75, 95, st), lerp(55, 70, st));
+      ellipse(sx, 0, sw * 2, sw);
+    }
+    
+    // Thorax
+    fill(30, 80, 60);
+    ellipse(dSize * 0.3, 0, 6, 5);
+    
+    // Head
+    fill(35, 90, 65);
+    ellipse(dSize * 0.65, 0, 5, 4.5);
+    
+    // Eyes
+    fill(25, 25, 25);
+    ellipse(dSize * 0.8, -2, 2.5, 2.5);
+    ellipse(dSize * 0.8, 2, 2.5, 2.5);
+    
+    // Wings (4 with iridescence)
+    for (let w = 0; w < 4; w++) {
+      let isForewing = w < 2;
+      let yDir = w % 2 === 0 ? -1 : 1;
+      let wingLen = isForewing ? dSize * 2.2 : dSize * 1.8;
+      let wingW = dSize * 0.55;
+      let wingX = isForewing ? dSize * 0.1 : -dSize * 0.3;
+      let wingAngle = yDir * random(0.3, 0.5);
+      
+      push();
+      translate(wingX, 0);
+      rotate(wingAngle);
+      
+      // Iridescent color
+      let hShift = noise(dx * 0.01, dy * 0.01, w) * 80;
+      fill(110 + hShift, 175 + hShift * 0.4, 210 - hShift * 0.3, 28);
+      stroke(90, 150, 170, 30);
+      strokeWeight(0.3);
+      ellipse(wingLen * 0.4, 0, wingLen, wingW);
+      
+      // Wing veins
+      stroke(80, 140, 160, 18);
+      strokeWeight(0.15);
+      line(0, 0, wingLen * 0.8, 0);
+      line(wingLen * 0.2, 0, wingLen * 0.6, yDir * wingW * 0.3);
+      line(wingLen * 0.4, 0, wingLen * 0.7, -yDir * wingW * 0.25);
+      
+      pop();
+    }
+    
+    pop();
+  }
+}
+
+// ─── FIREFLIES ───
+function drawFireflies() {
+  let num = floor(random(9, 14));
+  noStroke();
+  
+  for (let i = 0; i < num; i++) {
+    let fx = random(W * 0.05, W * 0.95);
+    let fy = random(HORIZON_Y + 20, WATER_Y + 25);
+    
+    // Outer glow
+    fill(96, 200, 64, 6);
+    ellipse(fx, fy, 35, 35);
+    
+    // Middle glow
+    fill(130, 225, 85, 22);
+    ellipse(fx, fy, 14, 14);
+    
+    // Inner glow
+    fill(160, 240, 100, 60);
+    ellipse(fx, fy, 6, 6);
+    
+    // Bright core
+    fill(200, 250, 140, 220);
+    ellipse(fx, fy, 2.5, 2.5);
+  }
+}
+
+// ─── FROG ───
+function drawFrog(x, y) {
+  push();
+  translate(x, y);
+  let s = random(7, 12);
+  noStroke();
+  
+  // Hind legs
+  fill(30, 75, 28, 170);
+  ellipse(-s * 0.5, s * 0.3, s * 0.8, s * 0.35);
+  ellipse(-s * 0.5, -s * 0.3, s * 0.8, s * 0.35);
+  
+  // Body
+  fill(35, 85, 30, 200);
+  ellipse(0, 0, s * 1.7, s * 1.1);
+  
+  // Head
+  fill(40, 95, 35, 210);
+  ellipse(s * 0.55, 0, s * 0.9, s * 0.75);
+  
+  // Eye bumps
+  fill(50, 105, 40);
+  ellipse(s * 0.8, -s * 0.32, s * 0.38, s * 0.38);
+  ellipse(s * 0.8, s * 0.32, s * 0.38, s * 0.38);
+  
+  // Pupils
+  fill(8, 8, 8);
+  ellipse(s * 0.85, -s * 0.32, s * 0.15, s * 0.22);
+  ellipse(s * 0.85, s * 0.32, s * 0.15, s * 0.22);
+  
+  // Mouth line
+  stroke(25, 60, 22, 100);
+  strokeWeight(0.5);
+  noFill();
+  arc(s * 0.65, 0, s * 0.5, s * 0.2, -0.3, 0.3);
+  
+  pop();
+}
+
+// ─── PCB ACCENTS ───
+function drawPCBAccents() {
+  // Subtle vias
+  for (let i = 0; i < 3; i++) {
+    let vx = random(W);
+    let vy = random(H);
+    noFill();
+    stroke(180, 160, 80, 7);
+    strokeWeight(0.8);
+    ellipse(vx, vy, 7, 7);
+    noStroke();
+    fill(180, 160, 80, 4);
+    ellipse(vx, vy, 3, 3);
+  }
+  
+  // Trace along shore
+  stroke(180, 160, 80, 5);
+  strokeWeight(0.4);
+  noFill();
+  beginShape();
+  for (let x = W * 0.08; x < W * 0.92; x += 15) {
+    let ny = WATER_Y + (noise(x * 0.006, seed + 50) - 0.5) * 18 + 2;
+    curveVertex(x, ny);
+  }
+  endShape();
+  
+  // Label
+  noStroke();
+  fill(180, 170, 130, 18);
+  textFont('monospace');
+  textSize(9);
+  textAlign(RIGHT, BOTTOM);
+  text('GEN-ART // POND v1', W - 15, H - 10);
+  text('seed:' + seed, W - 15, H - 22);
+}
+
+// ─── FILM GRAIN ───
+function drawGrain() {
+  noStroke();
+  for (let i = 0; i < 2500; i++) {
+    let gx = random(W);
+    let gy = random(H);
+    let gb = random(120, 255);
+    fill(gb, gb, gb, random(3, 10));
+    rect(gx, gy, 1, 1);
+  }
+}
+</script>
+</body>
+</html>
