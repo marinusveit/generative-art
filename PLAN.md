@@ -1,51 +1,73 @@
-# Generative Art – Verbesserungsplan v6
+# Generative Art – Baum-Verbesserungsplan v7
 
-## Analyse: Was funktioniert gut
-- Two-Pass Rendering (Äste → Blätter) ✅
-- Grundlegende Komposition (Berge, See, Wald, Ozean)
-- Atmosphäre (Nebel, Lichtstrahlen, Glühwürmchen)
-- Seed-basierte Variation
+## Probleme (Marinus-Feedback)
+1. **Weiße Birken-Stämme** mit Ästen die direkt rauswachsen → sieht unnatürlich aus
+2. **Gleichbreite Rechteck-Stämme** → Stämme sind `line()` mit konstantem strokeWeight
+3. **Baum-Überlappung** (z.B. rechts unten) → Bäume mischen sich visuell
 
-## Analyse: Was noch besser werden kann
+## Recherche-Ergebnisse
 
-### Bäume (alle Sketches)
-1. **Blattdichte zu gering** – Referenzbild hat VIEL mehr Blätter, fast opake Krone
-2. **Grüntöne zu einheitlich** – Jeder Baum sollte eigene Grün-Variation haben (warm/kalt/hell/dunkel)
-3. **Stämme zu dünn** – Besonders Vordergrundbäume brauchen dickere, texturiertere Stämme
-4. **Astwinkel zu gleichmäßig** – Mehr Variation, manche Äste fast horizontal, andere steil
-5. **Fehlende Tiefe in der Krone** – Dunklere Blätter innen, hellere außen (Licht-Seite)
+### Da Vinci's Branch Rule
+Leonardo da Vinci beobachtete: Wenn ein Ast sich teilt, ist die Querschnittsfläche
+der Kinder zusammen ≈ gleich dem Elternast. Mathematisch:
+- Parent-Breite² ≈ Kind1-Breite² + Kind2-Breite²
+- Bei 2 gleichen Kindern: Kind-Breite ≈ 0.707 × Parent-Breite
+- Das erzeugt natürliches "Ausdünnen" von unten nach oben
 
-### Alpine-Sketch
-6. **Berge könnten markanter sein** – Schärfere Gipfel, mehr Textur
-7. **See-Spiegelung zu schwach** – Bäume am Ufer sollten sich spiegeln
-8. **Hütte zu klein/kaum sichtbar**
+### Tapered Trunks (Quad-Strips statt Linien)
+Statt `line()` mit `strokeWeight()` → Stämme als gefüllte Trapeze zeichnen:
+- Basis breit, Spitze schmal
+- Jedes Branch-Segment = Trapez (4 Vertices)
+- Sieht organisch aus, nicht wie ein Stab
 
-### Forest-Sketch  
-9. **Boden zu flach** – Mehr Höhenvariation, umgestürzte Bäume
-10. **Weg könnte deutlicher sein** – Stärkerer Kontrast
-11. **Pilze/Details kaum sichtbar**
+### Natürliche Astübergänge
+- Äste beginnen NICHT als separate Linien aus dem Stamm
+- Stattdessen: Stamm "gabelt" sich → die Gabelung IST der Ast
+- Kein Punkt wo "braune Linie aufhört und grüne anfängt"
 
-### Wave-Sketch
-12. **Hokusai-Welle könnte voller sein** – Mehr Masse, nicht nur Linien
-13. **Unterwasser-Welt kaum sichtbar**
+### Z-Ordering / Überlappung
+- Jeden Baum als geschlossene Einheit zeichnen (komplett fertig, dann nächster)
+- Bäume strikt nach Y-Position sortiert (hinterste zuerst)
+- Nahestehende Bäume: leichten X-Versatz erzwingen
 
-## Umsetzungsplan (Qualität > Geschwindigkeit)
+## Implementierungsplan
 
-### Schritt 1: Bäume perfektionieren (Forest-Sketch als Testbed)
-- [ ] Blattdichte 3-4x erhöhen (mehr kleine Circles)
-- [ ] Pro Baum eigene Grün-Palette (baseHue + Variation)  
-- [ ] Licht/Schatten in der Krone (heller oben-rechts, dunkler unten-links)
-- [ ] Dickere Stämme mit Rindenstruktur (vertikale Linien-Textur)
-- [ ] Natürlichere Astwinkel (weniger symmetrisch)
-- [ ] Testen & Screenshot
+### Schritt 1: Neues Branch-Rendering (Trapeze statt Linien)
+Statt:
+```js
+stroke(brown); strokeWeight(5); line(x1,y1,x2,y2);
+```
+Machen wir:
+```js
+// Trapez: breit unten, schmal oben
+noStroke(); fill(brown);
+beginShape();
+vertex(x1 - w1/2, y1); // links unten
+vertex(x1 + w1/2, y1); // rechts unten  
+vertex(x2 + w2/2, y2); // rechts oben
+vertex(x2 - w2/2, y2); // links oben
+endShape(CLOSE);
+```
+w1 = Breite am Anfang, w2 = Breite am Ende (schmaler)
 
-### Schritt 2: Auf Alpine übertragen
-- [ ] Gleiche Baum-Verbesserungen
-- [ ] Berge schärfer
-- [ ] See-Spiegelung verbessern
+### Schritt 2: Da Vinci Branch Width
+- Trunk startet breit (z.B. 14px)
+- Bei jeder Verzweigung: Kind-Breite = Parent × 0.707
+- Minimale Breite: 0.5px (dünnste Zweige)
+- KEINE abrupten Breitensprünge
 
-### Schritt 3: Wave-Details
-- [ ] Welle voller machen
-- [ ] Unterwasser sichtbarer
+### Schritt 3: Birken-Fix
+- Birken-Stamm als getapertes Trapez (nicht weiße Linie)
+- Rinde-Textur: horizontale dunkle Striche AUF dem Trapez
+- Äste beginnen als natürliche Gabeln, nicht als Linien aus dem Stamm
 
-Jeder Schritt: Implementieren → Rendern → Bewerten → Iterieren
+### Schritt 4: Überlappungs-Fix
+- Alle Bäume vorab generieren (collect phase)
+- Nach Y sortieren (hinterste zuerst)
+- Jeden Baum KOMPLETT rendern (branches + leaves) bevor nächster kommt
+- Mindest-Abstand zwischen Vordergrund-Bäumen erzwingen
+
+### Schritt 5: Validieren
+- Screenshots rendern
+- Vergleichen mit Referenzbild
+- Iterieren wenn nötig
