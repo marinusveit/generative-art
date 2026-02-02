@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Alpine Wireframe – Alpenlandschaft bei Nacht</title>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
+<style>
+  body { margin: 0; background: #000; display: flex; flex-direction: column; align-items: center; }
+  #ui { position: fixed; top: 10px; right: 10px; z-index: 10; font-family: monospace; color: rgba(80,200,110,0.7); }
+  #ui button { background: rgba(12,56,32,0.8); color: rgb(235,200,110); border: 1px solid rgba(200,168,78,0.5); padding: 6px 14px; cursor: pointer; font-family: monospace; font-size: 11px; }
+  #seed-display { font-size: 10px; margin-top: 4px; opacity: 0.6; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <button onclick="saveCanvas('alpine-wireframe','png')">Save PNG</button>
+  <div id="seed-display"></div>
+</div>
+<script>
+let seed;
+
+function setup() {
+  createCanvas(1200, 800);
+  seed = floor(random(999999));
+  randomSeed(seed);
+  noiseSeed(seed);
+  document.getElementById('seed-display').textContent = 'Seed: ' + seed;
+  noLoop();
+}
+
+function draw() {
+  drawSky();
+  drawStars();
+  drawMoon();
+  drawClouds();
+  drawMountains();
+  drawLake();
+  drawHut();
+  drawTrees();
+  drawGrass();
+  drawPCBAccents();
+}
+
+// ─── Nachthimmel mit sanftem Gradient ───
+function drawSky() {
+  noStroke();
+  for (let y = 0; y < 400; y++) {
+    let t = y / 400;
+    let r = lerp(6, 14, t);
+    let g = lerp(12, 52, t);
+    let b = lerp(28, 34, t);
+    fill(r, g, b);
+    rect(0, y, width, 1);
+  }
+  // Unterer Bereich (Gelände)
+  for (let y = 400; y < height; y++) {
+    let t = (y - 400) / 400;
+    fill(lerp(14, 18, t), lerp(52, 60, t), lerp(34, 38, t));
+    rect(0, y, width, 1);
+  }
+}
+
+// ─── Sterne ───
+function drawStars() {
+  noStroke();
+  for (let i = 0; i < 180; i++) {
+    let x = random(width);
+    let y = random(350);
+    let brightness = random(0.3, 1);
+    let s = random(0.5, 2) * brightness;
+    // Warmere, größere Sterne = heller
+    let warmth = brightness > 0.7 ? random(0, 30) : 0;
+    fill(220 + warmth, 225 + warmth * 0.5, 230, brightness * 255);
+    circle(x, y, s);
+    // Sternschimmer bei hellen Sternen
+    if (brightness > 0.85) {
+      fill(220, 225, 230, 20);
+      circle(x, y, s * 4);
+    }
+  }
+}
+
+// ─── Mond ───
+function drawMoon() {
+  let mx = random(150, 380);
+  let my = random(55, 130);
+  let mr = random(28, 38);
+  noStroke();
+  // Weicher Glow (atmosphärisch)
+  for (let r = mr * 5; r > mr; r -= 3) {
+    let a = map(r, mr, mr * 5, 18, 0);
+    fill(235, 210, 140, a);
+    circle(mx, my, r * 2);
+  }
+  // Mondscheibe
+  fill(245, 238, 210);
+  circle(mx, my, mr * 2);
+  // Krater (subtile Schatten)
+  fill(225, 218, 190, 80);
+  circle(mx - mr * 0.2, my - mr * 0.15, mr * 0.5);
+  circle(mx + mr * 0.3, my + mr * 0.2, mr * 0.35);
+  fill(235, 228, 200, 50);
+  circle(mx - mr * 0.1, my + mr * 0.3, mr * 0.25);
+  // Mondpfad auf dem See (wird in drawLake ergänzt)
+}
+
+// ─── Wolken ───
+function drawClouds() {
+  noStroke();
+  for (let c = 0; c < 4; c++) {
+    let cx = random(-100, width + 100);
+    let cy = random(40, 200);
+    let cw = random(150, 400);
+    let ch = random(8, 20);
+    let ca = random(8, 20);
+    // Mehrere überlagerte Ellipsen
+    for (let j = 0; j < 6; j++) {
+      fill(180, 190, 200, ca);
+      ellipse(
+        cx + random(-cw * 0.3, cw * 0.3),
+        cy + random(-ch * 0.3, ch * 0.3),
+        cw * random(0.4, 1),
+        ch * random(0.6, 1.4)
+      );
+    }
+  }
+}
+
+// ─── Bergketten ───
+function drawMountains() {
+  let layers = [
+    { baseY: 310, amp: 130, nScale: 0.0025, peaks: true, snow: true, colBase: [20, 35, 38], colPeak: [35, 55, 50] },
+    { baseY: 340, amp: 110, nScale: 0.003,  peaks: true, snow: true, colBase: [22, 45, 38], colPeak: [38, 62, 48] },
+    { baseY: 380, amp: 80,  nScale: 0.004,  peaks: false, snow: false, colBase: [25, 55, 36], colPeak: [42, 72, 50] },
+    { baseY: 410, amp: 55,  nScale: 0.005,  peaks: false, snow: false, colBase: [28, 62, 38], colPeak: [48, 80, 52] },
+    { baseY: 435, amp: 35,  nScale: 0.007,  peaks: false, snow: false, colBase: [32, 68, 40], colPeak: [52, 85, 55] },
+  ];
+
+  for (let li = 0; li < layers.length; li++) {
+    let L = layers[li];
+    let pts = [];
+    
+    for (let x = -10; x <= width + 10; x += 2) {
+      let n = noise(x * L.nScale + li * 77.7);
+      let y = L.baseY - n * L.amp;
+      // Scharfe Gipfel für hintere Ketten
+      if (L.peaks) {
+        y -= pow(max(0, sin(x * 0.005 + li * 3.3)), 3) * 80;
+        y -= pow(max(0, sin(x * 0.0023 + li * 1.7)), 4) * 60;
+      }
+      pts.push({ x, y });
+    }
+
+    // Bergkörper (Gradient von oben nach unten)
+    for (let row = 0; row < 200; row += 2) {
+      let t = row / 200;
+      let r = lerp(L.colPeak[0], L.colBase[0], t);
+      let g = lerp(L.colPeak[1], L.colBase[1], t);
+      let b = lerp(L.colPeak[2], L.colBase[2], t);
+      stroke(r, g, b);
+      strokeWeight(2);
+      for (let i = 0; i < pts.length - 1; i++) {
+        let py = pts[i].y + row;
+        let py2 = pts[i + 1].y + row;
+        if (py < height && py > pts[i].y) {
+          // Nur zeichnen wo der Berg ist
+          point(pts[i].x, py);
+        }
+      }
+    }
+
+    // Bergkontur (feiner Lichtrand)
+    noFill();
+    stroke(180, 190, 170, 15 + li * 8);
+    strokeWeight(0.8);
+    beginShape();
+    for (let p of pts) vertex(p.x, p.y);
+    endShape();
+
+    // Schnee auf den ersten beiden Ketten
+    if (L.snow) {
+      noStroke();
+      for (let p of pts) {
+        // Schnee nur auf den höchsten Punkten
+        let localHeight = L.baseY - p.y;
+        let snowThreshold = L.amp * 0.6;
+        if (localHeight > snowThreshold) {
+          let snowAlpha = map(localHeight, snowThreshold, L.amp + 80, 0, 200);
+          fill(230, 235, 240, min(snowAlpha, 180));
+          let sw = map(localHeight, snowThreshold, L.amp + 80, 1, 5);
+          circle(p.x, p.y, sw);
+          // Schneekante leicht nach unten
+          if (random() < 0.3) {
+            fill(220, 225, 230, snowAlpha * 0.4);
+            circle(p.x + random(-2, 2), p.y + random(1, 4), sw * 0.6);
+          }
+        }
+      }
+    }
+  }
+}
+
+// ─── See mit Spiegelung ───
+function drawLake() {
+  let lakeTop = 440;
+  let lakeBot = 560;
+  let lakeL = 130;
+  let lakeR = 1070;
+
+  noStroke();
+  // Wasser-Gradient (dunkel, tiefgrün-blau)
+  for (let y = lakeTop; y < lakeBot; y++) {
+    let t = (y - lakeTop) / (lakeBot - lakeTop);
+    fill(8, 28 + t * 10, 32 + t * 5, 160 + t * 60);
+    rect(lakeL, y, lakeR - lakeL, 1);
+  }
+
+  // Spiegelung der Berge (unscharf, gedämpft)
+  for (let li = 0; li < 3; li++) {
+    let baseY = [310, 340, 380][li];
+    let amp = [130, 110, 80][li];
+    let nScale = [0.0025, 0.003, 0.004][li];
+    noFill();
+    stroke(40, 70, 55, 15 - li * 3);
+    strokeWeight(1);
+    beginShape();
+    for (let x = lakeL; x <= lakeR; x += 4) {
+      let n = noise(x * nScale + li * 77.7);
+      let origY = baseY - n * amp;
+      if (li < 2) {
+        origY -= pow(max(0, sin(x * 0.005 + li * 3.3)), 3) * 80;
+        origY -= pow(max(0, sin(x * 0.0023 + li * 1.7)), 4) * 60;
+      }
+      let reflY = lakeTop + (lakeTop - origY) * 0.25;
+      reflY += sin(x * 0.08 + li) * 1.5; // Wasser-Verzerrung
+      if (reflY > lakeTop && reflY < lakeBot) vertex(x, reflY);
+    }
+    endShape();
+  }
+
+  // Mondpfad auf dem Wasser
+  noStroke();
+  let moonX = 265; // Ungefähr Mondposition
+  for (let i = 0; i < 40; i++) {
+    let y = lakeTop + 5 + i * 2.5;
+    let spread = 5 + i * 1.5;
+    let a = map(i, 0, 40, 50, 5);
+    fill(245, 235, 190, a);
+    ellipse(moonX + random(-spread, spread), y + random(-1, 1), random(2, 8 + i * 0.3), random(0.5, 1.5));
+  }
+
+  // Sanfte Wellen
+  for (let w = 0; w < 12; w++) {
+    let wy = lakeTop + 8 + w * 10;
+    stroke(100, 130, 120, 8);
+    strokeWeight(0.5);
+    noFill();
+    beginShape();
+    for (let x = lakeL; x <= lakeR; x += 3) {
+      vertex(x, wy + sin(x * 0.015 + w * 1.3) * 1.2);
+    }
+    endShape();
+  }
+
+  // Uferrand
+  noFill();
+  stroke(60, 90, 65, 40);
+  strokeWeight(1.5);
+  beginShape();
+  for (let x = lakeL - 20; x <= lakeR + 20; x += 3) {
+    vertex(x, lakeTop + noise(x * 0.008) * 6 - 3);
+  }
+  endShape();
+}
+
+// ─── Almhütte ───
+function drawHut() {
+  let hx = random(680, 830);
+  let hy = 433;
+
+  // Steg
+  stroke(90, 65, 40);
+  strokeWeight(2);
+  line(hx, hy + 3, hx + 35, hy + 3);
+  strokeWeight(1.2);
+  for (let p = 0; p < 4; p++) {
+    line(hx + p * 11, hy + 3, hx + p * 11, hy + 14);
+  }
+
+  // Hüttenkörper
+  fill(55, 40, 28);
+  stroke(75, 55, 35);
+  strokeWeight(1);
+  rect(hx - 30, hy - 18, 25, 20, 0);
+  // Holzmaserung
+  stroke(65, 48, 30, 80);
+  strokeWeight(0.3);
+  for (let i = 0; i < 5; i++) {
+    line(hx - 29, hy - 15 + i * 4, hx - 6, hy - 15 + i * 4);
+  }
+
+  // Dach
+  fill(70, 50, 35);
+  stroke(85, 62, 40);
+  strokeWeight(1);
+  beginShape();
+  vertex(hx - 35, hy - 18);
+  vertex(hx - 17, hy - 35);
+  vertex(hx, hy - 18);
+  endShape(CLOSE);
+
+  // Fenster (warm leuchtend)
+  noStroke();
+  fill(220, 180, 80, 60);
+  rect(hx - 24, hy - 14, 6, 6);
+  fill(240, 200, 100, 100);
+  rect(hx - 23, hy - 13, 4, 4);
+  // Fensterlicht-Glow
+  fill(230, 190, 80, 10);
+  circle(hx - 21, hy - 11, 25);
+
+  // Schornstein
+  fill(65, 48, 32);
+  noStroke();
+  rect(hx - 14, hy - 38, 4, 10);
+  // Rauch
+  noFill();
+  stroke(180, 185, 190, 15);
+  strokeWeight(1.5);
+  beginShape();
+  curveVertex(hx - 12, hy - 38);
+  curveVertex(hx - 12, hy - 38);
+  for (let i = 1; i <= 8; i++) {
+    curveVertex(hx - 12 + sin(i * 0.6) * 6 * (i * 0.3), hy - 38 - i * 5);
+  }
+  endShape();
+}
+
+// ─── Nadelbäume ───
+function drawTrees() {
+  let trees = [];
+  // Mittelgrund-Bäume (kleiner)
+  for (let i = 0; i < 6; i++) {
+    trees.push({ x: random(width), y: random(560, 590), h: random(25, 50), layer: 0 });
+  }
+  // Vordergrund-Bäume
+  for (let i = 0; i < 14; i++) {
+    trees.push({ x: random(width), y: random(610, 740), h: random(50, 120), layer: 1 });
+  }
+  trees.sort((a, b) => a.y - b.y);
+
+  for (let t of trees) {
+    drawSpruce(t.x, t.y, t.h, t.layer);
+  }
+}
+
+function drawSpruce(x, y, h, layer) {
+  let dark = layer === 0 ? 0.5 : map(y, 610, 740, 0.65, 1.0);
+
+  // Stamm
+  noStroke();
+  fill(65 * dark, 45 * dark, 30 * dark);
+  rect(x - 2, y - h * 0.3, 4, h * 0.32);
+
+  // Krone: mehrere Dreiecksschichten
+  let layers = floor(map(h, 25, 120, 3, 7));
+  for (let i = 0; i < layers; i++) {
+    let t = i / layers;
+    let ly = y - h * 0.15 - t * h * 0.8;
+    let lw = h * (0.2 + (1 - t) * 0.2);
+    let lh = h / layers * 0.55;
+
+    // Dunklere Basis
+    fill(18 * dark + 10, 50 * dark + 15, 22 * dark + 8);
+    noStroke();
+    triangle(x - lw, ly, x + lw, ly, x, ly - lh);
+
+    // Hellere Seite (Mondlicht)
+    fill(25 * dark + 15, 65 * dark + 20, 30 * dark + 10, 120);
+    triangle(x, ly - lh, x + lw, ly, x + lw * 0.3, ly);
+
+    // Schnee an Spitzen (nur große Bäume)
+    if (h > 70 && i > layers - 3 && random() < 0.5) {
+      fill(220, 225, 230, 60);
+      circle(x, ly - lh, random(2, 4));
+    }
+  }
+}
+
+// ─── Gras und Wiese ───
+function drawGrass() {
+  // Boden-Hügel
+  noStroke();
+  fill(22, 58, 35);
+  beginShape();
+  vertex(0, height);
+  for (let x = 0; x <= width; x += 5) {
+    vertex(x, 690 + noise(x * 0.005) * 30);
+  }
+  vertex(width, height);
+  endShape(CLOSE);
+
+  // Grashalme
+  for (let x = 0; x < width; x += 3) {
+    let baseY = 692 + noise(x * 0.005) * 30;
+    let numBlades = floor(random(1, 4));
+    for (let g = 0; g < numBlades; g++) {
+      let gx = x + random(-2, 2);
+      let gh = random(4, 16);
+      let sway = sin(gx * 0.08 + g) * 3;
+      stroke(45 + random(-10, 10), 110 + random(-20, 20), 55 + random(-10, 10), random(60, 140));
+      strokeWeight(0.5);
+      noFill();
+      beginShape();
+      vertex(gx, baseY);
+      quadraticVertex(gx + sway * 0.5, baseY - gh * 0.6, gx + sway, baseY - gh);
+      endShape();
+    }
+  }
+}
+
+// ─── PCB-Akzente (subtile Easter Eggs) ───
+function drawPCBAccents() {
+  // Ein paar versteckte Vias im Gras
+  for (let i = 0; i < 3; i++) {
+    let vx = random(100, 1100);
+    let vy = random(710, 750);
+    noFill();
+    stroke(200, 168, 78, 18);
+    strokeWeight(0.5);
+    circle(vx, vy, 5);
+    fill(210, 180, 80, 15);
+    noStroke();
+    circle(vx, vy, 2);
+  }
+
+  // Feinste Trace-Linie entlang eines Bergrückens (kaum sichtbar)
+  stroke(80, 200, 110, 8);
+  strokeWeight(0.3);
+  noFill();
+  beginShape();
+  for (let x = 0; x <= width; x += 8) {
+    let n = noise(x * 0.003 + 77.7);
+    let y = 340 - n * 110 - pow(max(0, sin(x * 0.005 + 3.3)), 3) * 80;
+    vertex(x, y + 2);
+  }
+  endShape();
+
+  // Winzige Signatur
+  fill(200, 168, 78, 20);
+  noStroke();
+  textFont('monospace');
+  textSize(7);
+  textAlign(RIGHT);
+  text('PCB-ART // ALPINE', width - 12, height - 6);
+}
+</script>
+</body>
+</html>
