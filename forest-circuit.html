@@ -84,9 +84,9 @@ function draw() {
 // ─── Wald-Himmel (durch Blätterdach) ───
 function drawSky() {
   Shared.drawSkyGradient(Shared.state.W, Shared.state.H, 1, (t) => {
-    let r = lerp(8, 18, t);
-    let g = lerp(15, 42, pow(t, 0.8));
-    let b = lerp(12, 28, t);
+    let r = lerp(18, 38, t);
+    let g = lerp(30, 68, pow(t, 0.8));
+    let b = lerp(20, 42, t);
     let dx = abs(Shared.state.W / 2 - lightSourceX) / Shared.state.W;
     if (t < 0.4) {
       let warmth = (1 - t / 0.4) * (1 - dx) * 8;
@@ -106,11 +106,11 @@ function drawCanopy() {
     let cy = random(-30, 60);
     let cw = random(60, 200);
     let ch = random(30, 80);
-    fill(5, 14, 8, random(120, 220));
+    fill(8, 20, 12, random(100, 190));
     ellipse(cx, cy, cw, ch);
     // Blätter-Textur
     for (let j = 0; j < 5; j++) {
-      fill(8, 22, 12, random(80, 160));
+      fill(12, 30, 16, random(70, 140));
       ellipse(cx + random(-cw * 0.3, cw * 0.3), cy + random(-ch * 0.2, ch * 0.3), cw * random(0.2, 0.5), ch * random(0.3, 0.6));
     }
   }
@@ -142,8 +142,8 @@ function drawFogLayer(layer) {
       let py = fy + noise(i * 0.5 + f * 3) * 30 - 15;
       let pw = random(60, 250) * noise(i * 0.2 + f);
       let ph = random(8, 30);
-      // Leicht warm getönter Nebel
-      fill(55 + layer * 5, 80 + layer * 8, 60 + layer * 4, cfg.alpha * noise(i * 0.4 + f));
+      // Leicht warm getönter Nebel – heller
+      fill(70 + layer * 8, 100 + layer * 10, 75 + layer * 6, cfg.alpha * 1.4 * noise(i * 0.4 + f));
       ellipse(px, py, pw, ph);
     }
   }
@@ -185,11 +185,11 @@ function drawDustMotes() {
     // Heller wenn in der Nähe der Lichtstrahlen
     let distToLight = abs(x - lightSourceX) / Shared.state.W;
     let brightness = (1 - distToLight) * random(0.3, 1);
-    if (brightness > 0.3) {
-      fill(230, 220, 170, brightness * 40);
+    if (brightness > 0.25) {
+      fill(240, 230, 180, brightness * 55);
       circle(x, y, s);
-      fill(230, 220, 170, brightness * 10);
-      circle(x, y, s * 3);
+      fill(240, 230, 180, brightness * 15);
+      circle(x, y, s * 3.5);
     }
   }
 }
@@ -208,9 +208,9 @@ function drawPath() {
   noStroke();
   for (let pass = 0; pass < 3; pass++) {
     let cols = [
-      [40, 32, 20, 90],
-      [50, 40, 26, 65],
-      [58, 48, 30, 40],
+      [48, 38, 24, 95],
+      [58, 46, 30, 70],
+      [68, 55, 35, 45],
     ][pass];
     let wMult = [1, 0.7, 0.4][pass];
     fill(cols[0], cols[1], cols[2], cols[3]);
@@ -228,9 +228,9 @@ function drawPath() {
     if (idx >= pathPts.length) idx = pathPts.length - 1;
     let p = pathPts[idx];
     let distToLight = abs(p.x - lightSourceX) / width;
-    if (distToLight < 0.25 && random() < 0.6) {
-      let s = random(5, 20) * (1 - t);
-      fill(140, 135, 80, random(5, 15));
+    if (distToLight < 0.3 && random() < 0.7) {
+      let s = random(8, 28) * (1 - t);
+      fill(155, 148, 90, random(8, 22));
       ellipse(p.x + random(-p.w * 0.3, p.w * 0.3), p.y, s, s * 0.5);
     }
   }
@@ -533,15 +533,15 @@ function growBranch(x, y, angle, len, width, depth, maxDepth, treeType, tc, brig
     if (depth <= 1) { bR += 8 * barkBase; bG += 2 * barkBase; }
     bA = lerp(240, 85, depthT);
   } else if (treeType === 'conifer') {
-    bR = tc.barkR * bright * 0.9 + depth * 2.5 + random(0, 6);
-    bG = tc.barkG * bright * 0.85 + depth * 1.8 + random(0, 5);
-    bB = tc.barkB * bright * 0.9 + depth * 1.2 + random(0, 4);
-    bA = lerp(255, 100, depth / maxDepth) * bright;
+    bR = tc.barkR * bright * 1.05 + depth * 3 + random(0, 8);
+    bG = tc.barkG * bright * 1.0 + depth * 2.2 + random(0, 6);
+    bB = tc.barkB * bright * 1.0 + depth * 1.5 + random(0, 5);
+    bA = lerp(255, 110, depth / maxDepth) * bright;
   } else { // deciduous
-    bR = tc.barkR * bright + depth * 3;
-    bG = tc.barkG * bright + depth * 2;
-    bB = tc.barkB * bright + depth * 1.5;
-    bA = lerp(255, 120, depth / maxDepth);
+    bR = tc.barkR * bright * 1.1 + depth * 3.5;
+    bG = tc.barkG * bright * 1.05 + depth * 2.5;
+    bB = tc.barkB * bright * 1.0 + depth * 1.8;
+    bA = lerp(255, 130, depth / maxDepth);
   }
 
   branches.push({
@@ -568,9 +568,9 @@ function growBranch(x, y, angle, len, width, depth, maxDepth, treeType, tc, brig
     addLeaves(endX, endY, len, correctedAngle, depth, maxDepth, treeType, tc, bright, treeX);
     function addLeaves(ex, ey, segLen, segAngle, d, mD, type, tc, br, tx) {
       let density;
-      if (d >= mD - 1) density = floor(random(14, 28));
-      else if (d >= mD - 2) density = floor(random(8, 16));
-      else density = floor(random(3, 7));
+      if (d >= mD - 1) density = floor(random(20, 40));
+      else if (d >= mD - 2) density = floor(random(12, 22));
+      else density = floor(random(5, 10));
 
       let spread = segLen * 0.55;
       for (let j = 0; j < density; j++) {
@@ -580,24 +580,24 @@ function growBranch(x, y, angle, len, width, depth, maxDepth, treeType, tc, brig
         let lightFactor = (lx > tx) ? random(1.05, 1.2) : random(0.8, 0.95);
 
         if (type === 'conifer') {
-          // Dark forest green with blue undertone
-          let gVal = (38 * br + random(10, 30) + tc.hueShift) * tc.saturation * lightFactor;
-          let rVal = (12 * br + 8 + max(0, tc.hueShift * 0.3)) * tc.brightness;
-          let bVal = (14 * br + 6 - max(0, tc.hueShift * 0.15)) * tc.brightness;
-          leaves.push({ x: lx, y: ly, r: rVal, g: gVal, bCol: bVal, a: random(80, 195) * br, s: ls });
+          // Forest green, brighter
+          let gVal = (48 * br + random(14, 38) + tc.hueShift) * tc.saturation * lightFactor;
+          let rVal = (14 * br + 10 + max(0, tc.hueShift * 0.3)) * tc.brightness;
+          let bVal = (12 * br + 5 - max(0, tc.hueShift * 0.15)) * tc.brightness;
+          leaves.push({ x: lx, y: ly, r: rVal, g: gVal, bCol: bVal, a: random(90, 210) * br, s: ls });
         } else if (type === 'deciduous') {
           let heightBoost = max(0, (ey - ly) * 0.12);
-          // Rich green, not neon
-          let gVal = (40 * br + random(10, 32) + tc.hueShift + heightBoost) * tc.saturation * lightFactor;
-          let rVal = (14 * br + 7 + max(0, tc.hueShift * 0.3)) * tc.brightness;
+          // Rich green, brighter
+          let gVal = (52 * br + random(14, 38) + tc.hueShift + heightBoost) * tc.saturation * lightFactor;
+          let rVal = (16 * br + 8 + max(0, tc.hueShift * 0.3)) * tc.brightness;
           let bVal = (12 * br + 4 - max(0, tc.hueShift * 0.2)) * tc.brightness;
-          if (random() < 0.12) gVal *= random(0.7, 0.85);
+          if (random() < 0.12) gVal *= random(0.75, 0.88);
           if (random() < 0.12) gVal *= random(1.1, 1.25);
-          leaves.push({ x: lx, y: ly, r: rVal, g: gVal, bCol: bVal, a: random(70, 185) * br, s: ls,
+          leaves.push({ x: lx, y: ly, r: rVal, g: gVal, bCol: bVal, a: random(80, 200) * br, s: ls,
             angle: segAngle + random(-0.5, 0.5) });
         } else { // birch – fresh yellow-green leaves
-          let gVal = (45 * br + random(15, 35) + tc.hueShift) * tc.saturation * lightFactor;
-          let rVal = (22 * br + 10) * tc.brightness; // slightly warm
+          let gVal = (55 * br + random(18, 40) + tc.hueShift) * tc.saturation * lightFactor;
+          let rVal = (25 * br + 12) * tc.brightness; // slightly warm
           // Some leaves turn golden (autumn hints)
           if (random() < 0.08) { rVal *= 1.8; gVal *= 0.85; }
           leaves.push({ x: lx, y: ly,
@@ -714,7 +714,7 @@ function growBirchChildren(x, y, angle, len, parentW, depth, maxDepth, tc, brigh
 // ─── Bodenbewuchs ───
 function drawGroundCover() {
   noStroke();
-  fill(12, 36, 22);
+  fill(16, 42, 26);
   beginShape();
   vertex(0, height);
   for (let x = 0; x <= width; x += 4) vertex(x, Shared.state.H * 0.88 + noise(x * 0.004) * 25);
