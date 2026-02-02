@@ -2,22 +2,23 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<title>Forest Circuit – Mystischer Wald</title>
+<title>Forest Circuit v3 – Mystischer Nadelwald</title>
 <script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
 <style>
-  body { margin: 0; background: #000; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-  #ui { position: fixed; top: 10px; right: 10px; z-index: 10; font-family: monospace; }
-  #ui button { background: rgba(20,40,25,0.8); color: #e0d0a0; border: 1px solid rgba(200,180,120,0.4); padding: 6px 14px; cursor: pointer; font-family: monospace; font-size: 11px; border-radius: 3px; }
-  #seed-display { font-size: 10px; margin-top: 4px; color: rgba(200,180,120,0.5); }
+  body { margin: 0; background: #000; display: flex; flex-direction: column; align-items: center; }
+  #ui { position: fixed; top: 10px; right: 10px; z-index: 10; font-family: monospace; color: rgba(180,200,160,0.7); }
+  #ui button { background: rgba(15,35,20,0.85); color: rgb(210,200,160); border: 1px solid rgba(180,170,130,0.3); padding: 6px 14px; cursor: pointer; font-family: monospace; font-size: 11px; border-radius: 2px; }
+  #seed-display { font-size: 10px; margin-top: 4px; opacity: 0.5; }
 </style>
 </head>
 <body>
 <div id="ui">
-  <button onclick="saveCanvas('forest-'+seed,'png')">Save PNG</button>
+  <button onclick="saveCanvas('forest-circuit','png')">Save PNG</button>
   <div id="seed-display"></div>
 </div>
 <script>
 let seed;
+let lightSourceX, lightSourceY;
 
 function setup() {
   createCanvas(1200, 800);
@@ -29,187 +30,247 @@ function setup() {
 }
 
 function draw() {
+  // Lichtquelle (wo die God Rays herkommen)
+  lightSourceX = random(350, 850);
+  lightSourceY = random(20, 80);
+
   drawSky();
-  drawFog(0);
+  drawCanopy();
+  drawFogLayer(0);
   drawBackTrees();
-  drawFog(1);
+  drawFogLayer(1);
   drawPath();
   drawMidTrees();
-  drawFog(2);
+  drawFogLayer(2);
   drawForeTrees();
-  drawGround();
-  drawFerns();
+  drawGroundCover();
   drawMushrooms();
-  drawLeaves();
-  drawLightRays();
+  drawFallingLeaves();
+  drawGodRays();
+  drawDustMotes();
   drawFireflies();
-  drawSignature();
+  drawPCBAccents();
+  drawGrain();
 }
 
-// ─── Wald-Atmosphäre ───
+// ─── Wald-Himmel (durch Blätterdach) ───
 function drawSky() {
   noStroke();
   for (let y = 0; y < height; y++) {
     let t = y / height;
-    fill(lerp(5, 16, t), lerp(15, 42, t), lerp(10, 25, t));
+    // Warmer dunkler Ton
+    let r = lerp(8, 18, t);
+    let g = lerp(15, 42, pow(t, 0.8));
+    let b = lerp(12, 28, t);
+    // Subtiles warmes Licht wo die Strahlen herkommen
+    let dx = abs(width / 2 - lightSourceX) / width;
+    if (t < 0.4) {
+      let warmth = (1 - t / 0.4) * (1 - dx) * 8;
+      r += warmth * 1.5;
+      g += warmth * 0.8;
+    }
+    fill(r, g, b);
     rect(0, y, width, 1);
-  }
-  // Mondlicht-Glow durch Blätterdach
-  let mx = random(400, 800);
-  let my = random(30, 80);
-  noStroke();
-  for (let r = 350; r > 0; r -= 5) {
-    fill(80, 100, 70, 0.8 * (1 - r / 350));
-    circle(mx, my, r * 2);
   }
 }
 
-// ─── Nebel in 3 Schichten ───
-function drawFog(layer) {
+// ─── Blätterdach (oberer Rand) ───
+function drawCanopy() {
+  noStroke();
+  // Dunkle Silhouetten am oberen Rand
+  for (let c = 0; c < 20; c++) {
+    let cx = random(-50, width + 50);
+    let cy = random(-30, 60);
+    let cw = random(60, 200);
+    let ch = random(30, 80);
+    fill(5, 14, 8, random(120, 220));
+    ellipse(cx, cy, cw, ch);
+    // Blätter-Textur
+    for (let j = 0; j < 5; j++) {
+      fill(8, 22, 12, random(80, 160));
+      ellipse(cx + random(-cw * 0.3, cw * 0.3), cy + random(-ch * 0.2, ch * 0.3), cw * random(0.2, 0.5), ch * random(0.3, 0.6));
+    }
+  }
+  // Einzelne hängende Blätter
+  for (let i = 0; i < 30; i++) {
+    let x = random(width);
+    let y = random(10, 80);
+    fill(6, 18, 10, random(100, 200));
+    ellipse(x, y, random(8, 25), random(15, 40));
+  }
+}
+
+// ─── Nebel (3 Schichten) ───
+function drawFogLayer(layer) {
   let configs = [
-    { yMin: 80, yMax: 300, alpha: 5, count: 8 },
-    { yMin: 250, yMax: 480, alpha: 7, count: 6 },
-    { yMin: 430, yMax: 650, alpha: 4, count: 5 },
+    { yMin: 120, yMax: 350, alpha: 8, count: 10 },
+    { yMin: 280, yMax: 520, alpha: 10, count: 8 },
+    { yMin: 480, yMax: 680, alpha: 6, count: 6 },
   ];
   let cfg = configs[layer];
   noStroke();
   for (let f = 0; f < cfg.count; f++) {
     let fy = random(cfg.yMin, cfg.yMax);
-    let fx = random(-100, width);
-    let fw = random(200, 500);
-    for (let i = 0; i < 10; i++) {
-      fill(50, 80, 55, cfg.alpha);
-      ellipse(fx + random(fw), fy + random(-15, 15), random(80, 250), random(12, 35));
+    let fx = random(-200, width);
+    let fw = random(250, 700);
+    // Noise-basierte Form statt gleichmäßige Ellipsen
+    for (let i = 0; i < 15; i++) {
+      let px = fx + noise(i * 0.3 + f * 2 + layer * 10) * fw;
+      let py = fy + noise(i * 0.5 + f * 3) * 30 - 15;
+      let pw = random(60, 250) * noise(i * 0.2 + f);
+      let ph = random(8, 30);
+      // Leicht warm getönter Nebel
+      fill(55 + layer * 5, 80 + layer * 8, 60 + layer * 4, cfg.alpha * noise(i * 0.4 + f));
+      ellipse(px, py, pw, ph);
     }
   }
 }
 
-// ─── Lichtstrahlen ───
-function drawLightRays() {
-  let numRays = floor(random(2, 5));
-  let mx = random(400, 800);
+// ─── God Rays ───
+function drawGodRays() {
+  let numRays = floor(random(3, 6));
   noStroke();
   for (let r = 0; r < numRays; r++) {
-    let rx = mx + random(-200, 200);
-    let rw = random(20, 55);
-    for (let y = 0; y < height * 0.75; y += 2) {
+    let rx = lightSourceX + random(-180, 180);
+    let spread = random(0.08, 0.18);
+    
+    for (let y = 0; y < height * 0.75; y += 1) {
       let t = y / (height * 0.75);
-      let drift = sin(t * 1.5 + r * 2) * 40;
-      let w = rw * (0.2 + t * 0.8);
-      // Wärmeres Licht
-      fill(160, 170, 90, 1.5 + t * 3);
-      ellipse(rx + drift, y, w, 3);
+      let x = lerp(rx, rx + (rx - lightSourceX) * spread * 8, t);
+      let w = lerp(3, 35 + r * 8, pow(t, 0.6));
+      // Volumetrisches Licht
+      let brightness = (1 - pow(t, 0.5)) * 4;
+      // Unterbrochen durch "Blätter" (noise)
+      let occlusion = noise(x * 0.008 + r * 7, y * 0.005);
+      if (occlusion > 0.45) {
+        let a = brightness * map(occlusion, 0.45, 1, 0, 1);
+        fill(180, 170, 90, a);
+        ellipse(x, y, w, 2);
+      }
+    }
+  }
+}
+
+// ─── Staubpartikel im Licht ───
+function drawDustMotes() {
+  noStroke();
+  for (let i = 0; i < 40; i++) {
+    let x = random(width);
+    let y = random(50, height * 0.6);
+    let s = random(0.8, 2.5);
+    // Heller wenn in der Nähe der Lichtstrahlen
+    let distToLight = abs(x - lightSourceX) / width;
+    let brightness = (1 - distToLight) * random(0.3, 1);
+    if (brightness > 0.3) {
+      fill(230, 220, 170, brightness * 40);
+      circle(x, y, s);
+      fill(230, 220, 170, brightness * 10);
+      circle(x, y, s * 3);
     }
   }
 }
 
 // ─── Waldweg ───
 function drawPath() {
-  // Perspektivischer Weg
   let pathPts = [];
   for (let t = 0; t <= 1; t += 0.015) {
-    let x = width * 0.48 + sin(t * 3.2 + 0.5) * 130 * (1 - t * 0.4);
-    let y = lerp(height + 30, 320, t);
-    pathPts.push({ x, y, t });
+    let x = width * 0.5 + sin(t * 3.2 + 0.5) * 120 * (1 - t * 0.4);
+    let y = lerp(height + 20, 330, t);
+    let w = lerp(50, 3, pow(t, 0.7));
+    pathPts.push({ x, y, w });
   }
 
-  // Erdweg – mehrere Schichten
+  // Weg-Füllung (3 Passes für Tiefe)
   noStroke();
-  // Ränder (dunkler)
-  for (let p of pathPts) {
-    let w = lerp(48, 5, p.t);
-    fill(35, 28, 18, lerp(90, 30, p.t));
-    ellipse(p.x, p.y, w + 8, 3 * (1 - p.t * 0.5));
-  }
-  // Hauptweg
-  for (let p of pathPts) {
-    let w = lerp(38, 4, p.t);
-    fill(50, 38, 24, lerp(100, 40, p.t));
-    ellipse(p.x, p.y, w, 2.5 * (1 - p.t * 0.5));
-  }
-  // Helle Mitte
-  for (let p of pathPts) {
-    let w = lerp(18, 2, p.t);
-    fill(62, 48, 30, lerp(50, 15, p.t));
-    ellipse(p.x, p.y, w, 1.5 * (1 - p.t * 0.5));
+  for (let pass = 0; pass < 3; pass++) {
+    let cols = [
+      [40, 32, 20, 90],
+      [50, 40, 26, 65],
+      [58, 48, 30, 40],
+    ][pass];
+    let wMult = [1, 0.7, 0.4][pass];
+    fill(cols[0], cols[1], cols[2], cols[3]);
+    beginShape();
+    for (let p of pathPts) vertex(p.x - p.w * wMult, p.y);
+    for (let i = pathPts.length - 1; i >= 0; i--) vertex(pathPts[i].x + pathPts[i].w * wMult, pathPts[i].y);
+    endShape(CLOSE);
   }
 
-  // Kiesel
-  for (let i = 0; i < 40; i++) {
-    let t = random(0.02, 0.6);
+  // Lichtflecken auf dem Weg
+  noStroke();
+  for (let i = 0; i < 15; i++) {
+    let t = random(0.1, 0.65);
     let idx = floor(t * pathPts.length);
-    if (idx >= pathPts.length) continue;
+    if (idx >= pathPts.length) idx = pathPts.length - 1;
     let p = pathPts[idx];
-    let w = lerp(32, 4, t);
-    let kx = p.x + random(-w * 0.4, w * 0.4);
-    let ky = p.y + random(-2, 2);
-    let ks = random(0.8, 2.5) * (1 - t * 0.6);
-    fill(random() < 0.5 ? color(55, 42, 28, 40) : color(65, 52, 35, 35));
-    noStroke();
-    circle(kx, ky, ks);
+    let distToLight = abs(p.x - lightSourceX) / width;
+    if (distToLight < 0.25 && random() < 0.6) {
+      let s = random(5, 20) * (1 - t);
+      fill(140, 135, 80, random(5, 15));
+      ellipse(p.x + random(-p.w * 0.3, p.w * 0.3), p.y, s, s * 0.5);
+    }
   }
 
-  // Pfütze (manchmal)
-  if (random() < 0.5) {
-    let pt = random(0.15, 0.4);
-    let idx = floor(pt * pathPts.length);
-    let p = pathPts[min(idx, pathPts.length - 1)];
-    let pw = lerp(20, 6, pt);
+  // Kiesel & Details
+  for (let i = 0; i < 25; i++) {
+    let t = random(0.05, 0.6);
+    let idx = floor(t * pathPts.length);
+    if (idx >= pathPts.length) idx = pathPts.length - 1;
+    let p = pathPts[idx];
+    let s = random(1, 3) * (1 - t);
+    fill(random() < 0.7 ? color(55, 42, 28, 35) : color(75, 52, 22, 25));
     noStroke();
-    fill(15, 35, 30, 40);
-    ellipse(p.x + random(-5, 5), p.y, pw, pw * 0.3);
-    fill(80, 100, 80, 10);
-    ellipse(p.x + random(-3, 3), p.y - 1, pw * 0.6, pw * 0.15);
+    circle(p.x + random(-p.w * 0.5, p.w * 0.5), p.y, s);
   }
 }
 
-// ─── Bäume in 3 Tiefenschichten ───
+// ─── Bäume ───
 function drawBackTrees() {
   for (let i = 0; i < 12; i++) {
-    drawTree(random(width), random(160, 300), random(80, 180), 0.3);
+    drawTree(random(width), random(200, 330), random(100, 200), 0.25, false);
   }
 }
 
 function drawMidTrees() {
   for (let i = 0; i < 10; i++) {
-    drawTree(random(width), random(340, 510), random(130, 280), 0.6);
+    drawTree(random(width), random(380, 540), random(150, 280), 0.55, true);
   }
 }
 
 function drawForeTrees() {
   let positions = [];
-  for (let i = 0; i < 6; i++) {
-    let x = random() < 0.5 ? random(10, 280) : random(920, 1190);
-    positions.push({ x, y: random(540, 710), h: random(220, 420) });
+  for (let i = 0; i < 7; i++) {
+    let x = random() < 0.5 ? random(15, 280) : random(920, 1185);
+    positions.push({ x, y: random(560, 730), h: random(280, 480) });
   }
   positions.sort((a, b) => a.y - b.y);
-  for (let p of positions) drawTree(p.x, p.y, p.h, 1.0);
+  for (let p of positions) drawTree(p.x, p.y, p.h, 1.0, true);
 }
 
-function drawTree(x, y, h, bright) {
-  let tw = max(2, h * 0.04);
+function drawTree(x, y, h, brightness, detailed) {
+  let trunkW = map(h, 100, 480, 3, 14);
   let trunkH = h * 0.35;
-  let type = random();
 
   // Stamm
   noStroke();
-  fill(50 * bright, 35 * bright, 22 * bright);
-  rect(x - tw / 2, y - trunkH, tw, trunkH);
+  fill(40 * brightness, 28 * brightness, 18 * brightness);
+  rect(x - trunkW / 2, y - trunkH, trunkW, trunkH);
 
-  // Rindendetails bei nahen Bäumen
-  if (bright > 0.5 && h > 150) {
-    stroke(60 * bright, 43 * bright, 28 * bright, 50);
+  // Rindenstruktur
+  if (detailed && h > 150) {
+    stroke(50 * brightness, 36 * brightness, 22 * brightness, 50);
     strokeWeight(0.4);
-    for (let i = 0; i < 5; i++) {
-      let ry = y - random(8, trunkH - 5);
-      line(x - tw / 2 + 1, ry, x + tw / 2 - 1, ry + random(-2, 2));
+    for (let i = 0; i < 8; i++) {
+      let ry = y - random(5, trunkH - 5);
+      line(x - trunkW / 2 + 1, ry, x + trunkW / 2 - 1, ry + random(-1, 1));
     }
     // Moos
-    if (random() < 0.5) {
+    if (random() < 0.6) {
       noStroke();
-      for (let m = 0; m < 5; m++) {
-        fill(35, 85 * bright, 40, random(25, 50));
-        circle(x - tw / 2 + random(-1, 2), y - random(trunkH * 0.1, trunkH * 0.4), random(2, 5));
+      for (let m = 0; m < 6; m++) {
+        fill(35, 80 * brightness, 40, random(25, 55));
+        let my = y - random(trunkH * 0.1, trunkH * 0.5);
+        circle(x - trunkW / 2 + random(-1, 3), my, random(2, 6));
       }
     }
   }
@@ -217,118 +278,132 @@ function drawTree(x, y, h, bright) {
   // Krone
   let crownStart = y - trunkH;
   let crownH = h * 0.7;
+  let type = random();
 
-  if (type < 0.5) {
-    // Fichte
-    let layers = floor(map(h, 80, 420, 3, 9));
+  if (type < 0.55) {
+    // Nadelbaum
+    let layers = floor(map(h, 100, 480, 3, 9));
     for (let i = 0; i < layers; i++) {
       let t = i / layers;
       let ly = crownStart - t * crownH;
-      let lw = h * (0.1 + (1 - t) * 0.14) * random(0.88, 1.12);
+      let lw = h * (0.1 + (1 - t) * 0.14) * random(0.85, 1.15);
       let lh = crownH / layers * 0.55;
       noStroke();
-      fill(14 * bright + 7, 40 * bright + 12, 18 * bright + 5);
-      triangle(x - lw, ly, x + lw, ly, x, ly - lh);
-      fill(20 * bright + 12, 55 * bright + 18, 25 * bright + 8, 80 * bright);
-      triangle(x, ly - lh, x + lw * 0.65, ly, x + lw * 0.1, ly - lh * 0.6);
+      // Dunkel
+      fill(12 * brightness + 6, 38 * brightness + 10, 18 * brightness + 4);
+      triangle(x - lw, ly, x + lw, ly, x + random(-lw * 0.05, lw * 0.05), ly - lh);
+      // Lichter
+      fill(18 * brightness + 12, 52 * brightness + 16, 25 * brightness + 8, 90 * brightness);
+      triangle(x, ly - lh, x + lw * 0.8, ly, x + lw * 0.15, ly - lh * 0.5);
     }
-  } else if (type < 0.75) {
-    // Laubbaum (rund)
+  } else if (type < 0.8) {
+    // Laubbaum (runde Krone)
     let cw = h * 0.22;
-    let ch = crownH * 0.55;
+    let ch = crownH * 0.5;
     noStroke();
     for (let j = 0; j < 6; j++) {
-      fill(16 * bright + 8 + j * 2, 48 * bright + 14 + j * 4, 22 * bright + 4, 70);
-      ellipse(x + random(-cw * 0.3, cw * 0.3),
-              crownStart - ch * 0.4 + random(-ch * 0.2, ch * 0.2),
-              cw * random(0.5, 1.1), ch * random(0.4, 0.85));
+      fill(15 * brightness + 8 + j * 2, 45 * brightness + 12 + j * 4, 22 * brightness + 4, 75);
+      ellipse(x + random(-cw * 0.3, cw * 0.3), crownStart - ch * 0.4 + random(-ch * 0.2, ch * 0.2), cw * random(0.6, 1.2), ch * random(0.5, 0.9));
     }
   } else {
     // Hohe Tanne
-    let layers = floor(map(h, 80, 420, 4, 12));
+    let layers = floor(map(h, 100, 480, 4, 11));
     for (let i = 0; i < layers; i++) {
       let t = i / layers;
       let ly = crownStart - t * crownH;
-      let lw = h * (0.04 + (1 - t) * 0.06);
+      let lw = h * (0.05 + (1 - t) * 0.07);
       let lh = crownH / layers * 0.45;
       noStroke();
-      fill(12 * bright + 5, 36 * bright + 8, 16 * bright + 3);
+      fill(10 * brightness + 5, 34 * brightness + 8, 16 * brightness + 3);
       triangle(x - lw, ly, x + lw, ly, x, ly - lh);
     }
   }
 
-  // Wurzeln bei großen Bäumen
-  if (bright > 0.8 && h > 250) {
-    stroke(48 * bright, 34 * bright, 20 * bright, 70);
-    strokeWeight(1.5);
+  // Wurzeln
+  if (detailed && h > 280) {
+    stroke(45 * brightness, 32 * brightness, 20 * brightness, 70);
+    strokeWeight(1.8);
     noFill();
     for (let r = 0; r < 3; r++) {
-      let side = (r - 1) * 1.2;
+      let side = r === 0 ? -1 : r === 1 ? 1 : (random() < 0.5 ? -1 : 1);
       beginShape();
-      vertex(x + side * tw * 0.5, y);
-      quadraticVertex(x + side * (tw + random(8, 18)), y + 4,
-                      x + side * (tw + random(12, 28)), y + random(5, 12));
+      vertex(x + side * trunkW * 0.3, y);
+      quadraticVertex(x + side * (trunkW + random(6, 16)), y + 4, x + side * (trunkW + random(12, 28)), y + random(5, 14));
       endShape();
     }
   }
 }
 
-// ─── Waldboden ───
-function drawGround() {
+// ─── Bodenbewuchs ───
+function drawGroundCover() {
   noStroke();
-  fill(14, 38, 22);
+  fill(12, 36, 22);
   beginShape();
   vertex(0, height);
-  for (let x = 0; x <= width; x += 4) vertex(x, 700 + noise(x * 0.004) * 20);
+  for (let x = 0; x <= width; x += 4) vertex(x, 705 + noise(x * 0.004) * 25);
   vertex(width, height);
   endShape(CLOSE);
 
+  // Farne
+  for (let i = 0; i < 30; i++) {
+    drawFern(random(width), random(685, 785), random(12, 28));
+  }
+
+  // Steine
+  for (let i = 0; i < 8; i++) {
+    let sx = random(width), sy = random(710, 770);
+    let sw = random(6, 18), sh = random(4, 10);
+    fill(40, 38, 32, 80);
+    noStroke();
+    ellipse(sx, sy, sw, sh);
+    // Moos auf Stein
+    fill(30, 65, 35, 40);
+    ellipse(sx - sw * 0.1, sy - sh * 0.2, sw * 0.5, sh * 0.4);
+  }
+
   // Gras
-  for (let x = 0; x < width; x += 3) {
-    let baseY = 702 + noise(x * 0.004) * 20;
+  for (let x = 0; x < width; x += 3.5) {
+    let baseY = 708 + noise(x * 0.004) * 25;
     for (let g = 0; g < 2; g++) {
-      let gh = random(3, 14);
-      let sway = sin(x * 0.06 + g) * 2;
-      stroke(30 + random(15), 80 + random(40), 35 + random(20), random(40, 120));
-      strokeWeight(0.4);
+      let gh = random(4, 15);
+      let sway = sin(x * 0.05 + g) * 2;
+      stroke(30 + random(15), 80 + random(35), 35 + random(18), random(40, 120));
+      strokeWeight(0.35);
       line(x + random(-2, 2), baseY, x + sway, baseY - gh);
     }
   }
+
+  // Gefallene Äste
+  for (let i = 0; i < 5; i++) {
+    let ax = random(width), ay = random(718, 770);
+    let al = random(15, 50), aa = random(-0.3, 0.3);
+    stroke(55, 42, 28, 40);
+    strokeWeight(random(0.8, 2));
+    line(ax, ay, ax + cos(aa) * al, ay + sin(aa) * al);
+  }
 }
 
-// ─── Farne ───
-function drawFerns() {
-  for (let i = 0; i < 30; i++) {
-    let fx = random(width);
-    let fy = random(670, 770);
-    let size = random(10, 28);
-    let fronds = floor(random(3, 6));
-    
-    for (let f = 0; f < fronds; f++) {
-      let angle = -HALF_PI + random(-0.7, 0.7);
-      let curl = random(0.04, 0.1);
-      let px = fx, py = fy;
-      
-      for (let s = 0; s < 7; s++) {
-        let t = s / 7;
-        let len = (size / 7) * (1 - t * 0.3);
-        let nx = px + cos(angle) * len;
-        let ny = py + sin(angle) * len;
-        
-        stroke(32, 95, 45, 70 - t * 25);
-        strokeWeight(0.6 * (1 - t * 0.5));
-        line(px, py, nx, ny);
-        
-        let sideLen = len * (1 - t) * 0.55;
-        stroke(38, 105, 52, 55 - t * 20);
-        strokeWeight(0.35);
-        line(nx, ny, nx + cos(angle - 1.2) * sideLen, ny + sin(angle - 1.2) * sideLen);
-        line(nx, ny, nx + cos(angle + 1.2) * sideLen, ny + sin(angle + 1.2) * sideLen);
-        
-        angle += curl;
-        px = nx;
-        py = ny;
-      }
+function drawFern(x, y, size) {
+  let fronds = floor(random(3, 6));
+  for (let f = 0; f < fronds; f++) {
+    let angle = -HALF_PI + random(-0.7, 0.7);
+    let curl = random(0.05, 0.12);
+    let px = x, py = y;
+    for (let s = 0; s < 7; s++) {
+      let t = s / 7;
+      let len = (size / 7) * (1 - t * 0.3);
+      let nx = px + cos(angle) * len;
+      let ny = py + sin(angle) * len;
+      stroke(32, 90, 48, 70 - t * 28);
+      strokeWeight(0.6 * (1 - t * 0.4));
+      line(px, py, nx, ny);
+      let sideLen = len * (1 - t) * 0.55;
+      stroke(36, 100, 52, 50 - t * 22);
+      strokeWeight(0.35);
+      line(nx, ny, nx + cos(angle - 1.2) * sideLen, ny + sin(angle - 1.2) * sideLen);
+      line(nx, ny, nx + cos(angle + 1.2) * sideLen, ny + sin(angle + 1.2) * sideLen);
+      angle += curl;
+      px = nx; py = ny;
     }
   }
 }
@@ -336,88 +411,103 @@ function drawFerns() {
 // ─── Pilze ───
 function drawMushrooms() {
   for (let i = 0; i < 10; i++) {
-    let px = random(width);
-    let py = random(695, 770);
+    let px = random(width), py = random(705, 775);
     let ps = random(4, 11);
     noStroke();
-    
-    // Stiel
-    fill(200, 195, 175, 95);
-    rect(px - ps * 0.1, py - ps * 0.5, ps * 0.2, ps * 0.5, 1);
-    
-    // Hut
-    let mushType = random();
-    if (mushType < 0.3) {
-      // Fliegenpilz (rot mit Punkten)
-      fill(160, 45, 35, 110);
-      arc(px, py - ps * 0.5, ps * 0.8, ps * 0.5, PI, TWO_PI);
-      fill(240, 230, 210, 70);
-      circle(px - ps * 0.1, py - ps * 0.62, 1.5);
-      circle(px + ps * 0.15, py - ps * 0.58, 1);
-    } else if (mushType < 0.7) {
-      // Brauner Waldpilz
-      fill(120, 75, 40, 120);
-      arc(px, py - ps * 0.5, ps * 0.8, ps * 0.5, PI, TWO_PI);
-    } else {
-      // Leuchtender Pilz (biolumineszent)
-      fill(60, 180, 90, 90);
-      arc(px, py - ps * 0.5, ps * 0.7, ps * 0.45, PI, TWO_PI);
-      // Glow
-      fill(80, 220, 110, 10);
+    fill(195, 188, 172, 90);
+    rect(px - ps * 0.1, py - ps * 0.5, ps * 0.2, ps * 0.48, 1);
+    fill(130, 72, 42, 120);
+    arc(px, py - ps * 0.5, ps * 0.8, ps * 0.5, PI, TWO_PI);
+    if (random() < 0.35) {
+      fill(215, 210, 195, 70);
+      circle(px + random(-ps * 0.2, ps * 0.2), py - ps * 0.6, 1.5);
+    }
+    // Biolumineszenz
+    if (random() < 0.25) {
+      fill(80, 200, 120, 12);
       circle(px, py - ps * 0.4, ps * 2.5);
     }
-  }
-}
-
-// ─── Fallende Blätter ───
-function drawLeaves() {
-  noStroke();
-  for (let i = 0; i < 15; i++) {
-    let lx = random(width);
-    let ly = random(40, 680);
-    let ls = random(2, 5);
-    let rot = random(TWO_PI);
-    push();
-    translate(lx, ly);
-    rotate(rot);
-    // Herbstfarben
-    let c = random();
-    if (c < 0.35) fill(130, 85, 25, random(25, 65));
-    else if (c < 0.65) fill(150, 105, 35, random(25, 65));
-    else fill(55, 85, 30, random(25, 55));
-    ellipse(0, 0, ls, ls * 0.5);
-    pop();
   }
 }
 
 // ─── Glühwürmchen ───
 function drawFireflies() {
   noStroke();
-  for (let i = 0; i < 25; i++) {
-    let fx = random(width);
-    let fy = random(200, 720);
-    let fs = random(1, 3);
-    let alpha = random(60, 200);
-    
-    fill(160, 230, 80, alpha * 0.06);
-    circle(fx, fy, fs * 14);
-    fill(180, 245, 100, alpha * 0.18);
-    circle(fx, fy, fs * 5);
-    fill(210, 255, 140, alpha);
+  for (let i = 0; i < 8; i++) {
+    let fx = random(100, 1100);
+    let fy = random(300, 680);
+    let fs = random(1.5, 3);
+    // Glow
+    fill(160, 220, 100, 8);
+    circle(fx, fy, fs * 8);
+    fill(180, 240, 120, 18);
+    circle(fx, fy, fs * 3);
+    fill(220, 255, 170, 60);
     circle(fx, fy, fs);
-    fill(255, 255, 220, alpha * 0.7);
-    circle(fx, fy, fs * 0.35);
   }
 }
 
-// ─── Signatur ───
-function drawSignature() {
-  fill(200, 168, 78, 12);
+// ─── Fallende Blätter ───
+function drawFallingLeaves() {
+  for (let i = 0; i < 15; i++) {
+    let lx = random(width), ly = random(60, 700);
+    let ls = random(2, 5);
+    push();
+    translate(lx, ly);
+    rotate(random(TWO_PI));
+    noStroke();
+    let c = random();
+    if (c < 0.35) fill(110, 75, 18, random(25, 60));
+    else if (c < 0.65) fill(130, 90, 25, random(25, 60));
+    else fill(55, 82, 32, random(20, 50));
+    ellipse(0, 0, ls, ls * 0.5);
+    stroke(0, 0, 0, 12);
+    strokeWeight(0.15);
+    line(-ls * 0.3, 0, ls * 0.3, 0);
+    pop();
+  }
+}
+
+// ─── PCB-Akzente ───
+function drawPCBAccents() {
+  for (let i = 0; i < 2; i++) {
+    let vx = random(200, 1000), vy = random(720, 760);
+    noFill();
+    stroke(200, 168, 78, 8);
+    strokeWeight(0.3);
+    circle(vx, vy, 6);
+    fill(210, 180, 80, 6);
+    noStroke();
+    circle(vx, vy, 2);
+  }
+
+  stroke(80, 200, 110, 4);
+  strokeWeight(0.3);
+  noFill();
+  beginShape();
+  for (let t = 0.2; t <= 0.8; t += 0.04) {
+    let x = width * 0.5 + sin(t * 3.2 + 0.5) * 120 * (1 - t * 0.4);
+    let y = lerp(height + 20, 330, t);
+    vertex(x, y);
+  }
+  endShape();
+
+  fill(200, 168, 78, 10);
   noStroke();
   textFont('monospace');
   textSize(7);
   textAlign(RIGHT);
-  text('CLAWD 🦝 // FOREST', width - 10, height - 6);
+  text('GEN-ART // FOREST v3', width - 12, height - 6);
+}
+
+// ─── Film Grain ───
+function drawGrain() {
+  noStroke();
+  for (let i = 0; i < 2500; i++) {
+    let v = random() > 0.5 ? 255 : 0;
+    fill(v, random(2, 5));
+    rect(random(width), random(height), random(1, 2.5), random(1, 2.5));
+  }
 }
 </script>
 </body>

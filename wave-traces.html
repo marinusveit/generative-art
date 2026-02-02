@@ -2,22 +2,23 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<title>Wave Traces – Ozean bei Nacht</title>
+<title>Wave Traces v3 – Dramatische Ozeannacht</title>
 <script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
 <style>
-  body { margin: 0; background: #000; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-  #ui { position: fixed; top: 10px; right: 10px; z-index: 10; font-family: monospace; }
-  #ui button { background: rgba(10,25,40,0.8); color: #e0d0a0; border: 1px solid rgba(200,180,120,0.4); padding: 6px 14px; cursor: pointer; font-family: monospace; font-size: 11px; border-radius: 3px; }
-  #seed-display { font-size: 10px; margin-top: 4px; color: rgba(200,180,120,0.5); }
+  body { margin: 0; background: #000; display: flex; flex-direction: column; align-items: center; }
+  #ui { position: fixed; top: 10px; right: 10px; z-index: 10; font-family: monospace; color: rgba(160,190,200,0.7); }
+  #ui button { background: rgba(10,25,40,0.85); color: rgb(200,210,220); border: 1px solid rgba(160,180,200,0.3); padding: 6px 14px; cursor: pointer; font-family: monospace; font-size: 11px; border-radius: 2px; }
+  #seed-display { font-size: 10px; margin-top: 4px; opacity: 0.5; }
 </style>
 </head>
 <body>
 <div id="ui">
-  <button onclick="saveCanvas('wave-'+seed,'png')">Save PNG</button>
+  <button onclick="saveCanvas('wave-traces','png')">Save PNG</button>
   <div id="seed-display"></div>
 </div>
 <script>
 let seed;
+let moonX, moonY;
 
 function setup() {
   createCanvas(1200, 800);
@@ -33,23 +34,37 @@ function draw() {
   drawStars();
   drawMoon();
   drawClouds();
+  drawHorizonGlow();
   drawSeagulls();
-  drawBoat();
+  drawDistantBoat();
   drawCliffs();
   drawOcean();
   drawWaves();
   drawHokusaiWave();
-  drawFoam();
+  drawFoamTrails();
+  drawSpray();
   drawUnderwater();
-  drawSignature();
+  drawPCBAccents();
+  drawGrain();
 }
 
 // ─── Nachthimmel ───
 function drawSky() {
   noStroke();
-  for (let y = 0; y < height * 0.42; y++) {
-    let t = y / (height * 0.42);
-    fill(lerp(3, 12, t), lerp(6, 30, t), lerp(18, 48, t));
+  for (let y = 0; y < height; y++) {
+    let t = y / height;
+    let st = min(t / 0.4, 1);
+    let r = lerp(3, 10, pow(st, 0.8));
+    let g = lerp(6, 30, pow(st, 0.7));
+    let b = lerp(18, 40, pow(st, 0.6));
+    // Violetter Hauch am Horizont
+    if (st > 0.7) {
+      let hz = (st - 0.7) / 0.3;
+      r += hz * 12;
+      g += hz * 4;
+      b += hz * 8;
+    }
+    fill(r, g, b);
     rect(0, y, width, 1);
   }
 }
@@ -59,14 +74,18 @@ function drawStars() {
   noStroke();
   for (let i = 0; i < 180; i++) {
     let x = random(width);
-    let y = random(height * 0.32);
+    let y = random(280);
     let b = random(0.15, 1);
-    let s = random(0.5, 2.5) * b;
+    let s = random(0.4, 2) * b;
     let temp = random();
-    fill(temp < 0.3 ? 255 : 220, temp < 0.3 ? 240 : 225, temp < 0.3 ? 200 : 250, b * 255);
+    let cr, cg, cb;
+    if (temp < 0.1) { cr = 255; cg = 210; cb = 175; }
+    else if (temp < 0.2) { cr = 175; cg = 200; cb = 255; }
+    else { cr = 225; cg = 230; cb = 242; }
+    fill(cr, cg, cb, b * 210);
     circle(x, y, s);
     if (b > 0.88) {
-      fill(230, 235, 245, 18);
+      fill(cr, cg, cb, 10);
       circle(x, y, s * 5);
     }
   }
@@ -74,78 +93,84 @@ function drawStars() {
 
 // ─── Mond ───
 function drawMoon() {
-  let mx = random(800, 1060);
-  let my = random(45, 120);
-  let mr = random(22, 32);
+  moonX = random(780, 1050);
+  moonY = random(50, 125);
+  let mr = random(22, 30);
   noStroke();
   // Halo
-  for (let r = mr * 7; r > mr; r -= 2) {
-    let t = (r - mr) / (mr * 6);
-    fill(lerp(245, 160, t), lerp(230, 190, t), lerp(170, 210, t), lerp(14, 0.3, t));
-    circle(mx, my, r * 2);
+  for (let r = mr * 7; r > mr; r -= 3) {
+    fill(230, 218, 158, map(r, mr, mr * 7, 8, 0));
+    circle(moonX, moonY, r * 2);
   }
-  fill(250, 245, 225);
-  circle(mx, my, mr * 2);
-  fill(235, 228, 205, 80);
-  circle(mx - mr * 0.2, my + mr * 0.1, mr * 0.4);
-  circle(mx + mr * 0.25, my - mr * 0.15, mr * 0.3);
-
-  // Mondpfad
-  let waterStart = 330;
-  noStroke();
-  for (let i = 0; i < 55; i++) {
-    let y = waterStart + i * 8;
-    let spread = 6 + i * 2.8;
-    let a = map(i, 0, 55, 40, 2);
-    for (let j = 0; j < 3; j++) {
-      fill(250, 240, 190, a);
-      ellipse(mx + random(-spread, spread), y + random(-2, 2), random(2, 10 + i * 0.2), random(0.5, 1.5));
-    }
+  for (let r = mr * 2.2; r > mr; r -= 1) {
+    fill(242, 234, 192, map(r, mr, mr * 2.2, 22, 0));
+    circle(moonX, moonY, r * 2);
   }
+  fill(248, 244, 225);
+  circle(moonX, moonY, mr * 2);
+  fill(230, 224, 200, 55);
+  circle(moonX - mr * 0.2, moonY + mr * 0.1, mr * 0.42);
+  circle(moonX + mr * 0.25, moonY - mr * 0.2, mr * 0.28);
 }
 
 // ─── Wolken ───
 function drawClouds() {
   noStroke();
-  for (let c = 0; c < 5; c++) {
-    let cx = random(-50, width + 50);
-    let cy = random(25, 180);
-    let cw = random(120, 350);
-    for (let j = 0; j < 8; j++) {
-      fill(110, 120, 145, random(4, 12));
-      ellipse(cx + random(-cw * 0.3, cw * 0.3), cy + random(-8, 8),
-              cw * random(0.3, 0.8), random(6, 18));
+  for (let c = 0; c < 6; c++) {
+    let cx = random(-80, width + 80);
+    let cy = random(30, 195);
+    let cw = random(120, 380);
+    let ca = random(5, 14);
+    for (let j = 0; j < 10; j++) {
+      fill(100, 115, 140, ca);
+      ellipse(cx + random(-cw * 0.35, cw * 0.35), cy + random(-8, 8), cw * random(0.25, 0.7), random(5, 16));
     }
+  }
+}
+
+// ─── Horizont-Glow ───
+function drawHorizonGlow() {
+  noStroke();
+  let horizonY = 330;
+  for (let i = 0; i < 20; i++) {
+    let y = horizonY - 20 + i * 2;
+    let a = sin(map(i, 0, 20, 0, PI)) * 4;
+    fill(25, 18, 35, a);
+    rect(0, y, width, 2);
+  }
+  // Mond-seitiger Glow am Horizont
+  for (let i = 0; i < 15; i++) {
+    let spread = 150 + i * 20;
+    fill(30, 25, 38, map(i, 0, 15, 5, 0));
+    ellipse(moonX, horizonY, spread, 8);
   }
 }
 
 // ─── Möwen ───
 function drawSeagulls() {
   for (let i = 0; i < 5; i++) {
-    let gx = random(80, 1120);
-    let gy = random(60, 250);
+    let gx = random(100, 1100);
+    let gy = random(75, 260);
     let gs = random(5, 14);
-    let a = map(gy, 60, 250, 130, 45);
-    stroke(215, 220, 225, a);
-    strokeWeight(map(gs, 5, 14, 0.7, 1.5));
+    let a = map(gy, 75, 260, 110, 40);
+    stroke(200, 208, 215, a);
+    strokeWeight(map(gs, 5, 14, 0.7, 1.3));
     noFill();
     beginShape();
-    vertex(gx - gs, gy + gs * 0.3);
-    quadraticVertex(gx - gs * 0.3, gy - gs * 0.15, gx, gy + gs * 0.08);
-    quadraticVertex(gx + gs * 0.3, gy - gs * 0.15, gx + gs, gy + gs * 0.3);
+    vertex(gx - gs, gy + gs * 0.32);
+    quadraticVertex(gx - gs * 0.3, gy - gs * 0.1, gx, gy + gs * 0.08);
+    quadraticVertex(gx + gs * 0.3, gy - gs * 0.1, gx + gs, gy + gs * 0.32);
     endShape();
   }
 }
 
-// ─── Boot in der Ferne ───
-function drawBoat() {
+// ─── Boot ───
+function drawDistantBoat() {
   let bx = random(250, 900);
-  let by = random(290, 320);
+  let by = random(295, 325);
   let bs = random(0.5, 0.9);
-
-  // Rumpf
-  fill(30, 25, 20, 70);
-  stroke(50, 40, 30, 70);
+  fill(28, 22, 18, 70);
+  stroke(45, 38, 28, 65);
   strokeWeight(0.7);
   beginShape();
   vertex(bx - 20 * bs, by);
@@ -153,60 +178,74 @@ function drawBoat() {
   vertex(bx + 16 * bs, by + 5 * bs);
   vertex(bx + 20 * bs, by);
   endShape(CLOSE);
-  // Mast
   stroke(55, 45, 32, 60);
   strokeWeight(0.7);
-  line(bx, by, bx, by - 25 * bs);
-  // Segel
+  line(bx, by, bx, by - 26 * bs);
   fill(170, 165, 155, 22);
   stroke(140, 135, 125, 25);
   strokeWeight(0.4);
-  triangle(bx + 1, by - 24 * bs, bx + 1, by - 3 * bs, bx + 15 * bs, by - 7 * bs);
-  // Laterne
+  triangle(bx + 1, by - 24 * bs, bx + 1, by - 3 * bs, bx + 14 * bs, by - 7 * bs);
   noStroke();
-  fill(255, 230, 150, 100);
-  circle(bx, by - 25 * bs, 2 * bs);
-  fill(255, 230, 150, 12);
-  circle(bx, by - 25 * bs, 12 * bs);
+  fill(255, 225, 145, 90);
+  circle(bx, by - 26 * bs, 1.8 * bs);
+  fill(255, 225, 145, 12);
+  circle(bx, by - 26 * bs, 9 * bs);
 }
 
 // ─── Klippen ───
 function drawCliffs() {
-  drawCliff(0, random(250, 290), random(90, 160), true);
-  drawCliff(width, random(270, 310), random(70, 130), false);
+  drawCliff(0, random(240, 280), random(130, 210), true);
+  drawCliff(width, random(260, 300), random(110, 180), false);
 }
 
 function drawCliff(startX, startY, w, isLeft) {
   noStroke();
-  for (let y = startY; y < height; y++) {
+  // Felsform als ein Shape
+  beginShape();
+  for (let y = startY; y <= height; y += 1) {
     let t = (y - startY) / (height - startY);
-    let layerW = w * noise(y * 0.007 + (isLeft ? 0 : 50)) * (0.5 + t * 0.55);
-    let x1 = isLeft ? startX : startX - layerW;
-    let x2 = isLeft ? startX + layerW : startX;
-    let dark = noise(y * 0.018 + (isLeft ? 100 : 200));
-    fill(lerp(22, 38, dark) * (0.8 + t * 0.2),
-         lerp(18, 32, dark) * (0.8 + t * 0.2),
-         lerp(15, 26, dark) * (0.8 + t * 0.2), 230);
-    rect(x1, y, x2 - x1, 1);
+    let layerW = w * noise(y * 0.007 + (isLeft ? 0 : 50)) * (0.45 + t * 0.6);
+    let x = isLeft ? startX + layerW : startX - layerW;
+    let darkness = noise(y * 0.018 + (isLeft ? 100 : 200));
+    let r = lerp(22, 38, darkness) * (0.8 + t * 0.2);
+    let g = lerp(20, 32, darkness) * (0.8 + t * 0.2);
+    let b = lerp(16, 26, darkness) * (0.8 + t * 0.2);
+    fill(r, g, b, 230);
+    rect(isLeft ? startX : x, y, isLeft ? layerW : w * noise(y * 0.007 + 50) * (0.45 + t * 0.6), 1);
   }
-  // Kontur
+
+  // Felstextur
+  for (let i = 0; i < 20; i++) {
+    let fy = startY + random(height - startY);
+    let t = (fy - startY) / (height - startY);
+    let layerW = w * noise(fy * 0.007 + (isLeft ? 0 : 50)) * (0.45 + t * 0.6);
+    let fx = isLeft ? startX + random(layerW * 0.2, layerW * 0.8) : startX - random(layerW * 0.2, layerW * 0.8);
+    stroke(50, 42, 35, 15);
+    strokeWeight(0.5);
+    let len = random(5, 20);
+    line(fx, fy, fx + random(-3, 3), fy + len);
+  }
+
+  // Konturlinie
   noFill();
-  stroke(65, 55, 42, 50);
+  stroke(60, 52, 40, 45);
   strokeWeight(1);
   beginShape();
   for (let y = startY; y < height; y += 3) {
     let t = (y - startY) / (height - startY);
-    let layerW = w * noise(y * 0.007 + (isLeft ? 0 : 50)) * (0.5 + t * 0.55);
+    let layerW = w * noise(y * 0.007 + (isLeft ? 0 : 50)) * (0.45 + t * 0.6);
     vertex(isLeft ? startX + layerW : startX - layerW, y);
   }
   endShape();
+
   // Nasse Reflexion
-  stroke(70, 90, 85, 12);
+  stroke(70, 88, 85, 12);
   strokeWeight(0.4);
+  noFill();
   beginShape();
   for (let y = startY + 40; y < height; y += 4) {
     let t = (y - startY) / (height - startY);
-    let layerW = w * noise(y * 0.007 + (isLeft ? 0 : 50)) * (0.5 + t * 0.55);
+    let layerW = w * noise(y * 0.007 + (isLeft ? 0 : 50)) * (0.45 + t * 0.6);
     vertex(isLeft ? startX + layerW - 2 : startX - layerW + 2, y);
   }
   endShape();
@@ -214,29 +253,45 @@ function drawCliff(startX, startY, w, isLeft) {
 
 // ─── Ozean ───
 function drawOcean() {
-  let waterTop = 325;
+  let waterTop = 330;
   noStroke();
   for (let y = waterTop; y < height; y++) {
     let t = (y - waterTop) / (height - waterTop);
-    fill(lerp(8, 4, t), lerp(28, 15, t), lerp(42, 25, t), lerp(200, 255, t));
+    fill(lerp(7, 4, t), lerp(26, 16, t), lerp(35, 25, t), 200 + t * 55);
     rect(0, y, width, 1);
+  }
+
+  // Mondpfad
+  noStroke();
+  for (let i = 0; i < 55; i++) {
+    let y = waterTop + i * 7;
+    if (y > height) break;
+    let spread = 6 + i * 2.2;
+    let a = map(i, 0, 55, 32, 2);
+    for (let j = 0; j < 3; j++) {
+      fill(245, 235, 192, a);
+      ellipse(moonX + random(-spread, spread), y + random(-2, 2), random(2, 8 + i * 0.15), random(0.4, 1.5));
+    }
   }
 }
 
-// ─── Wellen ───
+// ─── Wellen mit Perspektive ───
 function drawWaves() {
-  for (let w = 0; w < 7; w++) {
-    let baseY = 355 + w * 48;
+  for (let w = 0; w < 8; w++) {
+    let baseY = 355 + w * 45;
     let amp = 10 + w * 5;
-    let freq = 0.005 + w * 0.001;
-    let alpha = 22 + w * 8;
+    let freq = 0.005 + w * 0.0008;
+    let alpha = 20 + w * 7;
+    let warpAmt = w * 0.5;
 
-    // Wellenkörper
+    // Wellenfüllung
     noStroke();
-    fill(12, 45, 52, alpha * 0.25);
+    fill(12, 42, 48, alpha * 0.25);
     beginShape();
     for (let x = 0; x <= width; x += 3) {
-      vertex(x, baseY + sin(x * freq + w * 2.5) * amp + noise(x * 0.004 + w * 10) * amp * 0.35);
+      let warp = noise(x * 0.003 + w * 7, w * 0.5) * warpAmt;
+      let y = baseY + sin(x * freq + w * 2.1 + warp) * amp + noise(x * 0.004 + w * 10) * amp * 0.35;
+      vertex(x, y);
     }
     vertex(width, baseY + amp + 25);
     vertex(0, baseY + amp + 25);
@@ -244,131 +299,200 @@ function drawWaves() {
 
     // Wellenkamm
     noFill();
-    stroke(90, 145, 140, alpha);
+    stroke(85, 135, 130, alpha);
     strokeWeight(0.7 + w * 0.12);
     beginShape();
     for (let x = 0; x <= width; x += 3) {
-      vertex(x, baseY + sin(x * freq + w * 2.5) * amp + noise(x * 0.004 + w * 10) * amp * 0.35);
+      let warp = noise(x * 0.003 + w * 7, w * 0.5) * warpAmt;
+      let y = baseY + sin(x * freq + w * 2.1 + warp) * amp + noise(x * 0.004 + w * 10) * amp * 0.35;
+      vertex(x, y);
     }
     endShape();
 
-    // Licht auf Wellenkamm
-    stroke(155, 190, 185, alpha * 0.35);
-    strokeWeight(0.3);
+    // Lichtlinie oben
+    stroke(140, 175, 170, alpha * 0.35);
+    strokeWeight(0.25);
     beginShape();
     for (let x = 0; x <= width; x += 4) {
-      vertex(x, baseY + sin(x * freq + w * 2.5) * amp + noise(x * 0.004 + w * 10) * amp * 0.35 - 1);
+      let warp = noise(x * 0.003 + w * 7, w * 0.5) * warpAmt;
+      let y = baseY + sin(x * freq + w * 2.1 + warp) * amp + noise(x * 0.004 + w * 10) * amp * 0.35 - 1;
+      vertex(x, y);
     }
     endShape();
-
-    // Schaumpunkte auf Kämmen
-    if (w < 4) {
-      noStroke();
-      for (let x = 0; x < width; x += random(20, 60)) {
-        let wy = baseY + sin(x * freq + w * 2.5) * amp + noise(x * 0.004 + w * 10) * amp * 0.35;
-        if (sin(x * freq + w * 2.5) > 0.6) {
-          fill(200, 220, 230, random(8, 25));
-          circle(x + random(-3, 3), wy + random(-2, 1), random(1, 3));
-        }
-      }
-    }
   }
 }
 
 // ─── Hokusai-Hauptwelle ───
 function drawHokusaiWave() {
-  let wX = random(300, 550);
-  let wY = 315;
+  let wX = random(280, 580);
+  let wY = 310;
 
-  // Wellen-Füllung (dunkel)
+  // Großer Wellenkörper (gefüllte Form)
   noStroke();
-  fill(10, 38, 48, 120);
+  fill(10, 40, 48, 120);
   beginShape();
-  for (let t = -0.2; t <= PI * 1.3; t += 0.06) {
-    let r = 85 - t * 16;
+  for (let t = 0; t <= PI * 1.3; t += 0.03) {
+    let r = 95 - t * 18;
     if (r < 8) r = 8;
-    vertex(wX + cos(t - PI * 0.35) * r + t * 34, wY - sin(t - PI * 0.35) * r);
+    let x = wX + cos(t - PI * 0.35) * r + t * 36;
+    let y = wY - sin(t - PI * 0.35) * r;
+    vertex(x, y);
   }
-  for (let t = PI * 1.3; t >= -0.2; t -= 0.06) {
-    let r = max(8, 55 - t * 10);
-    vertex(wX + cos(t - PI * 0.35) * r + t * 32, wY - sin(t - PI * 0.35) * r + 8);
+  // Untere Kurve zurück
+  for (let t = PI * 1.3; t >= 0; t -= 0.03) {
+    let r = 95 - t * 18;
+    if (r < 8) r = 8;
+    let x = wX + cos(t - PI * 0.35) * r + t * 36;
+    let y = wY - sin(t - PI * 0.35) * r + r * 0.5;
+    vertex(x, y);
   }
   endShape(CLOSE);
 
-  // Spiral-Linien (3 Schichten)
-  let spirals = [
-    { offset: 0, rStart: 88, rRate: 17, speed: 35, weight: 2.8, alpha: 210 },
-    { offset: 3, rStart: 62, rRate: 13, speed: 33, weight: 1.6, alpha: 150 },
-    { offset: 7, rStart: 42, rRate: 9, speed: 30, weight: 0.8, alpha: 90 },
-  ];
-
-  for (let sp of spirals) {
-    noFill();
-    stroke(lerp(100, 180, sp.alpha / 210), lerp(160, 215, sp.alpha / 210),
-           lerp(155, 215, sp.alpha / 210), sp.alpha);
-    strokeWeight(sp.weight);
-    beginShape();
-    for (let t = 0.1; t <= PI * 1.4; t += 0.04) {
-      let r = sp.rStart - t * sp.rRate;
-      if (r < 4) r = 4;
-      vertex(wX + cos(t - PI * 0.35) * r + t * sp.speed,
-             wY - sin(t - PI * 0.35) * r + sp.offset);
-    }
-    endShape();
+  // Äußere Kurve
+  noFill();
+  stroke(115, 165, 160, 210);
+  strokeWeight(2.8);
+  beginShape();
+  for (let t = 0; t <= PI * 1.35; t += 0.03) {
+    let r = 95 - t * 18;
+    if (r < 6) r = 6;
+    let x = wX + cos(t - PI * 0.35) * r + t * 36;
+    let y = wY - sin(t - PI * 0.35) * r;
+    vertex(x, y);
   }
+  endShape();
 
-  // Gischt-Finger
+  // Innere Spirale
+  stroke(145, 192, 185, 150);
+  strokeWeight(1.6);
+  beginShape();
+  for (let t = 0.15; t <= PI * 1.5; t += 0.03) {
+    let r = 68 - t * 13;
+    if (r < 4) r = 4;
+    let x = wX + cos(t - PI * 0.35) * r + t * 34;
+    let y = wY - sin(t - PI * 0.35) * r + 4;
+    vertex(x, y);
+  }
+  endShape();
+
+  // Dritte Linie
+  stroke(170, 210, 205, 80);
+  strokeWeight(0.8);
+  beginShape();
+  for (let t = 0.4; t <= PI * 1.2; t += 0.03) {
+    let r = 42 - t * 9;
+    if (r < 3) r = 3;
+    let x = wX + cos(t - PI * 0.35) * r + t * 31;
+    let y = wY - sin(t - PI * 0.35) * r + 8;
+    vertex(x, y);
+  }
+  endShape();
+
+  // Gischt-Finger (Hokusai-Klauen)
   for (let f = 0; f < 12; f++) {
-    let ft = random(0.05, PI * 0.6);
-    let r = 88 - ft * 17;
-    if (r < 10) r = 10;
-    let fx = wX + cos(ft - PI * 0.35) * r + ft * 35;
+    let ft = random(0.05, PI * 0.75);
+    let r = 95 - ft * 18;
+    if (r < 8) r = 8;
+    let fx = wX + cos(ft - PI * 0.35) * r + ft * 36;
     let fy = wY - sin(ft - PI * 0.35) * r;
-    
+
     noFill();
-    stroke(200, 225, 235, random(40, 130));
-    strokeWeight(random(0.4, 1.2));
-    let fLen = random(10, 30);
+    stroke(210, 228, 235, random(35, 110));
+    strokeWeight(random(0.4, 1.1));
+    let fLen = random(8, 30);
     let fAngle = random(-PI * 0.85, -PI * 0.1);
     beginShape();
     vertex(fx, fy);
     for (let s = 1; s <= 4; s++) {
-      vertex(fx + cos(fAngle + s * 0.2) * s * fLen / 4,
-             fy + sin(fAngle + s * 0.2) * s * fLen / 4);
+      vertex(fx + cos(fAngle + s * 0.22) * s * fLen / 4, fy + sin(fAngle + s * 0.22) * s * fLen / 4);
     }
     endShape();
 
-    // Tropfen am Ende
+    // Tropfen
     noStroke();
-    fill(215, 235, 240, random(30, 80));
+    fill(215, 232, 238, random(25, 70));
     circle(fx + cos(fAngle + 1) * fLen, fy + sin(fAngle + 1) * fLen, random(1, 3));
   }
 }
 
-// ─── Gischt ───
-function drawFoam() {
+// ─── Schaum-Streifen ───
+function drawFoamTrails() {
   noStroke();
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 90; i++) {
     let x = random(width);
-    let y = random(300, 400);
+    let y = random(310, 420);
     let s = random(0.5, 3);
-    let a = y < 350 ? random(10, 45) : random(4, 18);
-    fill(215, 230, 240, a);
+    let alpha = y < 360 ? random(10, 38) : random(4, 14);
+    fill(218, 232, 238, alpha);
+    circle(x, y, s);
+  }
+  // Schaumstreifen auf den Wellen
+  for (let w = 0; w < 5; w++) {
+    let baseY = 365 + w * 50;
+    noFill();
+    stroke(200, 220, 225, 8);
+    strokeWeight(0.4);
+    beginShape();
+    for (let x = random(100, 400); x < random(600, 1000); x += 4) {
+      let y = baseY + sin(x * 0.006 + w * 2.1) * (10 + w * 5) + 3;
+      vertex(x, y);
+    }
+    endShape();
+  }
+}
+
+// ─── Sprühnebel ───
+function drawSpray() {
+  noStroke();
+  for (let i = 0; i < 30; i++) {
+    let x = random(200, 700);
+    let y = random(270, 330);
+    let s = random(0.5, 2);
+    fill(200, 215, 225, random(5, 20));
     circle(x, y, s);
   }
 }
 
 // ─── Unterwasser ───
 function drawUnderwater() {
+  // Seetang
+  for (let i = 0; i < 14; i++) {
+    let sx = random(80, 1120);
+    let sy = height;
+    let segments = floor(random(8, 14));
+    let maxH = random(30, 90);
+    let px = sx, py = sy;
+    for (let s = 0; s < segments; s++) {
+      let t = s / segments;
+      let nx = px + sin(t * 4 + i * 1.7) * 5;
+      let ny = py - maxH / segments;
+      stroke(25, 70, 48, 18 - t * 7);
+      strokeWeight(random(0.5, 1.1) * (1 - t * 0.4));
+      line(px, py, nx, ny);
+      if (random() < 0.3) {
+        let side = random() < 0.5 ? -1 : 1;
+        let lLen = random(4, 9) * (1 - t);
+        stroke(30, 80, 55, 12);
+        strokeWeight(0.35);
+        noFill();
+        beginShape();
+        vertex(nx, ny);
+        quadraticVertex(nx + side * lLen * 0.6, ny - lLen * 0.2, nx + side * lLen, ny + lLen * 0.1);
+        endShape();
+      }
+      px = nx; py = ny;
+    }
+  }
+
   // Fische
   for (let i = 0; i < 6; i++) {
     let fx = random(180, 1020);
-    let fy = random(500, 720);
-    let fs = random(8, 22);
+    let fy = random(530, 720);
+    let fs = random(7, 18);
     let dir = random() < 0.5 ? 1 : -1;
-    let a = map(fy, 500, 720, 30, 10);
+    let a = map(fy, 530, 720, 25, 10);
     noFill();
-    stroke(90, 135, 125, a);
+    stroke(85, 125, 118, a);
     strokeWeight(0.6);
     beginShape();
     vertex(fx + dir * fs, fy);
@@ -380,87 +504,76 @@ function drawUnderwater() {
     endShape();
     line(fx - dir * fs * 0.5, fy, fx - dir * fs * 0.8, fy - fs * 0.18);
     line(fx - dir * fs * 0.5, fy, fx - dir * fs * 0.8, fy + fs * 0.18);
-    fill(150, 180, 170, a);
+    fill(145, 175, 165, a);
     noStroke();
-    circle(fx + dir * fs * 0.45, fy - 1, 1.5);
+    circle(fx + dir * fs * 0.48, fy - 0.8, 1.2);
   }
 
-  // Seetang
-  for (let i = 0; i < 14; i++) {
-    let sx = random(80, 1120);
-    let maxH = random(30, 90);
-    let px = sx, py = height;
-    for (let s = 0; s < 10; s++) {
-      let t = s / 10;
-      let nx = px + sin(t * 3.5 + i * 1.7) * 5;
-      let ny = py - maxH / 10;
-      stroke(28, 72, 50, 18 - t * 7);
-      strokeWeight(random(0.4, 1) * (1 - t * 0.5));
-      line(px, py, nx, ny);
-      if (random() < 0.3) {
-        let side = random() < 0.5 ? -1 : 1;
-        let lLen = random(3, 8) * (1 - t);
-        stroke(32, 85, 55, 12);
-        strokeWeight(0.3);
-        noFill();
-        beginShape();
-        vertex(nx, ny);
-        quadraticVertex(nx + side * lLen * 0.7, ny - lLen * 0.15, nx + side * lLen, ny + lLen * 0.1);
-        endShape();
-      }
-      px = nx;
-      py = ny;
+  // Kaustik-Lichtmuster
+  noStroke();
+  for (let i = 0; i < 15; i++) {
+    let cx = random(width);
+    let cy = random(360, 500);
+    fill(70, 130, 120, random(2, 8));
+    let cw = random(20, 60);
+    beginShape();
+    for (let a = 0; a < TWO_PI; a += 0.5) {
+      let r = cw * (0.5 + noise(a * 0.5 + i * 3) * 0.5);
+      vertex(cx + cos(a) * r, cy + sin(a) * r * 0.3);
     }
+    endShape(CLOSE);
   }
 
-  // Korallen
-  for (let i = 0; i < 5; i++) {
-    drawCoral(random(120, 1080), height - random(3, 12), random(12, 30), 3);
-  }
-
-  // Biolumineszenz-Partikel
+  // Stern-Spiegelungen
   noStroke();
-  for (let i = 0; i < 20; i++) {
-    let bx = random(width);
-    let by = random(450, 750);
-    let bs = random(0.5, 2);
-    let a = random(10, 40);
-    fill(80, 200, 180, a * 0.15);
-    circle(bx, by, bs * 8);
-    fill(100, 220, 200, a);
-    circle(bx, by, bs);
-  }
-
-  // Stern-Reflexionen im Wasser
-  noStroke();
-  for (let i = 0; i < 25; i++) {
-    fill(210, 220, 235, random(3, 12));
-    ellipse(random(width), random(350, 560), random(1, 3), random(0.5, 1));
+  for (let i = 0; i < 18; i++) {
+    fill(200, 210, 225, random(3, 10));
+    ellipse(random(width), random(350, 560), random(1, 2.5), random(0.4, 1));
   }
 }
 
-function drawCoral(x, y, size, depth) {
-  if (depth <= 0 || size < 2) return;
-  for (let b = 0; b < floor(random(2, 4)); b++) {
-    let angle = -HALF_PI + random(-0.8, 0.8);
-    let len = size * random(0.45, 0.8);
-    let ex = x + cos(angle) * len;
-    let ey = y + sin(angle) * len;
-    stroke(75, 45, 40, 22);
-    strokeWeight(map(depth, 0, 3, 0.3, 1));
-    line(x, y, ex, ey);
-    drawCoral(ex, ey, size * 0.5, depth - 1);
+// ─── PCB-Akzente ───
+function drawPCBAccents() {
+  for (let i = 0; i < 2; i++) {
+    let vx = random(200, 1000), vy = height - random(20, 40);
+    noFill();
+    stroke(200, 168, 78, 6);
+    strokeWeight(0.3);
+    circle(vx, vy, 5);
+    fill(210, 180, 80, 4);
+    noStroke();
+    circle(vx, vy, 1.5);
   }
-}
 
-// ─── Signatur ───
-function drawSignature() {
-  fill(200, 168, 78, 12);
+  stroke(80, 200, 110, 4);
+  strokeWeight(0.3);
+  noFill();
+  beginShape();
+  for (let x = 200; x <= 1000; x += 6) {
+    let baseY = 360 + 2 * 45;
+    let amp = 10 + 2 * 5;
+    let freq = 0.005 + 2 * 0.0008;
+    let y = baseY + sin(x * freq + 2 * 2.1) * amp + noise(x * 0.004 + 20) * amp * 0.35 + 3;
+    vertex(x, y);
+  }
+  endShape();
+
+  fill(200, 168, 78, 8);
   noStroke();
   textFont('monospace');
   textSize(7);
   textAlign(RIGHT);
-  text('CLAWD 🦝 // OCEAN', width - 10, height - 6);
+  text('GEN-ART // OCEAN v3', width - 12, height - 6);
+}
+
+// ─── Film Grain ───
+function drawGrain() {
+  noStroke();
+  for (let i = 0; i < 2500; i++) {
+    let v = random() > 0.5 ? 255 : 0;
+    fill(v, random(1.5, 5));
+    rect(random(width), random(height), random(1, 2.5), random(1, 2.5));
+  }
 }
 </script>
 </body>
