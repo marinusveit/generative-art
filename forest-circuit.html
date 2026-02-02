@@ -100,26 +100,36 @@ function drawSky() {
 // ─── Blätterdach (oberer Rand) ───
 function drawCanopy() {
   noStroke();
-  // Dunkle Silhouetten am oberen Rand
-  for (let c = 0; c < 20; c++) {
+  // Blätterdach: viele kleine, unregelmäßige Formen statt große Ellipsen
+  for (let c = 0; c < 40; c++) {
     let cx = random(-50, width + 50);
-    let cy = random(-30, 60);
-    let cw = random(60, 200);
-    let ch = random(30, 80);
-    fill(8, 20, 12, random(100, 190));
-    ellipse(cx, cy, cw, ch);
-    // Blätter-Textur
-    for (let j = 0; j < 5; j++) {
-      fill(12, 30, 16, random(70, 140));
-      ellipse(cx + random(-cw * 0.3, cw * 0.3), cy + random(-ch * 0.2, ch * 0.3), cw * random(0.2, 0.5), ch * random(0.3, 0.6));
+    let cy = random(-40, 45);
+    // Unregelmäßige Blob-Form statt perfekter Ellipse
+    fill(6, 18, 10, random(90, 180));
+    beginShape();
+    let baseR = random(20, 70);
+    let aspect = random(0.4, 0.8); // flatter shapes
+    for (let a = 0; a < TWO_PI; a += 0.4) {
+      let r = baseR * (1 + (noise(cx * 0.02 + a * 0.5, c * 0.3) - 0.5) * 0.6);
+      vertex(cx + cos(a) * r, cy + sin(a) * r * aspect);
+    }
+    endShape(CLOSE);
+    // Blätter-Textur als kleine Punkte
+    for (let j = 0; j < 8; j++) {
+      fill(10, 28, 14, random(60, 130));
+      let lx = cx + random(-baseR * 0.6, baseR * 0.6);
+      let ly = cy + random(-baseR * aspect * 0.4, baseR * aspect * 0.5);
+      circle(lx, ly, random(3, 12));
     }
   }
-  // Einzelne hängende Blätter
-  for (let i = 0; i < 30; i++) {
+  // Einzelne hängende Blätter/Zweige
+  for (let i = 0; i < 25; i++) {
     let x = random(width);
-    let y = random(10, 80);
-    fill(6, 18, 10, random(100, 200));
-    ellipse(x, y, random(8, 25), random(15, 40));
+    let y = random(5, 65);
+    fill(8, 22, 12, random(80, 170));
+    // Kleine unregelmäßige Blattform
+    let s = random(4, 16);
+    ellipse(x, y, s * random(0.6, 1.4), s * random(1.2, 2.5));
   }
 }
 
@@ -430,10 +440,9 @@ function drawTree(x, y, h, brightness, detailed) {
     }
   }
 
-  // Pass 1.5: Canopy volume – soft dark ellipses behind leaf clusters for fullness
-  if (leaves.length > 10) {
+  // Pass 1.5: Canopy volume – very subtle dark blobs behind leaf clusters
+  if (leaves.length > 20 && brightness > 0.4) {
     noStroke();
-    // Find canopy bounds from leaf positions
     let leafBounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
     for (let l of leaves) {
       if (l.x < leafBounds.minX) leafBounds.minX = l.x;
@@ -441,18 +450,18 @@ function drawTree(x, y, h, brightness, detailed) {
       if (l.y < leafBounds.minY) leafBounds.minY = l.y;
       if (l.y > leafBounds.maxY) leafBounds.maxY = l.y;
     }
-    // Draw soft canopy shadow blobs
     let canopyW = leafBounds.maxX - leafBounds.minX;
     let canopyH = leafBounds.maxY - leafBounds.minY;
     let cx = (leafBounds.minX + leafBounds.maxX) / 2;
     let cy = (leafBounds.minY + leafBounds.maxY) / 2;
-    let numBlobs = min(8, floor(leaves.length / 15));
+    let numBlobs = min(5, floor(leaves.length / 25));
     for (let i = 0; i < numBlobs; i++) {
-      let bx = cx + random(-canopyW * 0.35, canopyW * 0.35);
-      let by = cy + random(-canopyH * 0.35, canopyH * 0.25);
-      let bw = canopyW * random(0.2, 0.45);
-      let bh = canopyH * random(0.15, 0.35);
-      fill(8, 22, 10, random(15, 35) * brightness);
+      let bx = cx + random(-canopyW * 0.3, canopyW * 0.3);
+      let by = cy + random(-canopyH * 0.3, canopyH * 0.2);
+      let bw = canopyW * random(0.15, 0.35);
+      let bh = canopyH * random(0.1, 0.25);
+      // Much more subtle – barely visible dark tint
+      fill(10, 24, 12, random(6, 14) * brightness);
       ellipse(bx, by, bw, bh);
     }
   }
@@ -568,9 +577,9 @@ function growBranch(x, y, angle, len, width, depth, maxDepth, treeType, tc, brig
     addLeaves(endX, endY, len, correctedAngle, depth, maxDepth, treeType, tc, bright, treeX);
     function addLeaves(ex, ey, segLen, segAngle, d, mD, type, tc, br, tx) {
       let density;
-      if (d >= mD - 1) density = floor(random(20, 40));
-      else if (d >= mD - 2) density = floor(random(12, 22));
-      else density = floor(random(5, 10));
+      if (d >= mD - 1) density = floor(random(18, 36));
+      else if (d >= mD - 2) density = floor(random(10, 20));
+      else density = floor(random(4, 9));
 
       let spread = segLen * 0.55;
       for (let j = 0; j < density; j++) {
