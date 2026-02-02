@@ -377,56 +377,73 @@ function drawTrees() {
 
 function drawSpruce(x, y, h, layer) {
   let bright = layer === 0 ? 0.35 : map(y, 598, 745, 0.5, 1.0);
-  let maxD = floor(map(h, 22, 125, 2, 5));
+  let maxD = floor(map(h, 22, 125, 3, 6));
   if (layer === 0) maxD = min(maxD, 3);
   let wind = random(-0.04, 0.04);
+
+  let branches = [];
+  let leaves = [];
 
   // Trunk
   let tw = max(1, h * 0.03);
   let trunkH = h * 0.25;
-  stroke(48 * bright, 33 * bright, 20 * bright);
-  strokeWeight(tw);
-  line(x, y, x + wind * trunkH, y - trunkH);
-
-  // Fractal branches
   let tipX = x + wind * trunkH;
   let tipY = y - trunkH;
-  drawSpruceArm(tipX, tipY, -HALF_PI + wind, h * 0.1, maxD, 0, bright);
+  branches.push({x1:x, y1:y, x2:tipX, y2:tipY,
+    r:52*bright, g:38*bright, b:24*bright, a:255*bright, w:tw});
 
-  // Snow tip
-  if (h > 55 && random() < 0.35) {
-    noStroke();
+  collectSpruceArm(tipX, tipY, -HALF_PI+wind, h*0.1, maxD, 0, bright, tw*0.4, branches, leaves);
+
+  // Pass 1: branches
+  noFill();
+  for (let b of branches) {
+    stroke(b.r, b.g, b.b, b.a);
+    strokeWeight(b.w);
+    line(b.x1, b.y1, b.x2, b.y2);
+  }
+  // Pass 2: leaves on top
+  noStroke();
+  for (let l of leaves) {
+    fill(l.r, l.g, l.b, l.a);
+    circle(l.x, l.y, l.s);
+  }
+
+  // Snow
+  if (h > 50 && random() < 0.35) {
     fill(220, 228, 240, 50);
-    circle(tipX, tipY - h * 0.45, random(1.5, 3));
+    circle(tipX, tipY - h*0.4, random(1.5, 3));
   }
 }
 
-function drawSpruceArm(x, y, angle, len, maxD, d, bright) {
-  if (d > maxD || len < 1.2) return;
+function collectSpruceArm(x, y, angle, len, maxD, d, bright, w, branches, leaves) {
+  if (d > maxD || len < 1) return;
   let endX = x + cos(angle) * len;
   let endY = y + sin(angle) * len;
-  stroke(30 * bright + 6, 46 * bright + 10, 22 * bright + 4, lerp(240, 90, d / maxD) * bright);
-  strokeWeight(max(0.2, lerp(1.5, 0.2, d / maxD)));
-  line(x, y, endX, endY);
+  let bw = max(0.2, w * pow(1 - d/(maxD+1), 0.9));
 
-  if (d >= maxD - 1 || len < 2.5) {
-    noStroke();
-    let ls = len * random(0.4, 0.7);
-    for (let j = 0; j < 2; j++) {
-      fill(12 * bright + 6, 40 * bright + random(8, 22), 18 * bright + 4,
-           lerp(170, 80, d / maxD) * bright);
-      ellipse(endX + random(-ls * 0.3, ls * 0.3), endY + random(-ls * 0.2, ls * 0.1),
-              ls * random(0.5, 1.0), ls * random(0.3, 0.6));
+  branches.push({x1:x, y1:y, x2:endX, y2:endY,
+    r:52*bright, g:40*bright, b:26*bright,
+    a:lerp(230,80,d/maxD)*bright, w:bw});
+
+  // Small needle dots at tips
+  if (d >= maxD - 2) {
+    let numL = d >= maxD-1 ? floor(random(3,7)) : floor(random(2,4));
+    for (let j = 0; j < numL; j++) {
+      let lx = lerp(x,endX,random(0.3,1)) + random(-len*0.2, len*0.2);
+      let ly = lerp(y,endY,random(0.3,1)) + random(-len*0.15, len*0.1);
+      leaves.push({x:lx, y:ly, r:14*bright+6, g:44*bright+random(10,30), b:20*bright+4,
+        a:random(80,160)*bright, s:random(1,3)*min(1,bright+0.3)});
     }
-    return;
   }
-  drawSpruceArm(endX, endY, angle + random(-0.1, 0.1), len * random(0.78, 0.9), maxD, d + 1, bright);
-  let sides = floor(random(2, 4));
+  if (d >= maxD) return;
+
+  collectSpruceArm(endX,endY, angle+random(-0.1,0.1), len*random(0.76,0.9), maxD, d+1, bright, w, branches, leaves);
+  let sides = floor(random(2,4));
   for (let i = 0; i < sides; i++) {
-    let side = i % 2 === 0 ? -1 : 1;
-    let sAngle = angle + side * random(0.5, 1.1) + random(-0.08, 0.08);
-    if (sin(sAngle) < 0) sAngle += 0.1;
-    drawSpruceArm(endX, endY, sAngle, len * random(0.35, 0.65), maxD, d + 1, bright);
+    let side = i%2===0 ? -1 : 1;
+    let sA = angle + side*random(0.5,1.1) + random(-0.08,0.08);
+    if (sin(sA) < 0) sA += 0.1;
+    collectSpruceArm(endX,endY, sA, len*random(0.35,0.65), maxD, d+1, bright, w*0.6, branches, leaves);
   }
 }
 

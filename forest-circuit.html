@@ -247,216 +247,239 @@ function drawForeTrees() {
   for (let p of positions) drawTree(p.x, p.y, p.h, 1.0, true);
 }
 
+// ─── Two-Pass Tree System: Collect branches, then draw leaves on top ───
 function drawTree(x, y, h, brightness, detailed) {
   let type = random();
-  let maxDepth = floor(map(h, 100, 480, 3, 7));
-  // Limit depth for far trees (performance)
-  if (brightness < 0.4) maxDepth = min(maxDepth, 4);
-  let windBias = random(-0.08, 0.08); // Subtle wind direction
+  let maxDepth = floor(map(h, 100, 480, 4, 8));
+  if (brightness < 0.4) maxDepth = min(maxDepth, 5);
+  let wind = random(-0.06, 0.06);
+
+  // Collect all branch segments and leaf positions
+  let branches = [];
+  let leaves = [];
 
   if (type < 0.5) {
-    drawFractalConifer(x, y, h, brightness, maxDepth, windBias, detailed);
+    collectConifer(x, y, h, brightness, maxDepth, wind, branches, leaves, detailed);
   } else if (type < 0.78) {
-    drawFractalDeciduous(x, y, h, brightness, maxDepth, windBias, detailed);
+    collectDeciduous(x, y, h, brightness, maxDepth, wind, branches, leaves, detailed);
   } else {
-    drawFractalBirch(x, y, h, brightness, maxDepth, windBias, detailed);
+    collectBirch(x, y, h, brightness, maxDepth, wind, branches, leaves, detailed);
+  }
+
+  // Pass 1: Draw ALL branches (skeleton visible through leaves)
+  noFill();
+  for (let b of branches) {
+    stroke(b.r, b.g, b.bCol, b.a);
+    strokeWeight(b.w);
+    if (b.curved) {
+      beginShape();
+      vertex(b.x1, b.y1);
+      quadraticVertex(b.mx, b.my, b.x2, b.y2);
+      endShape();
+    } else {
+      line(b.x1, b.y1, b.x2, b.y2);
+    }
+  }
+
+  // Pass 2: Draw ALL leaves on top (many small clusters)
+  noStroke();
+  for (let l of leaves) {
+    fill(l.r, l.g, l.bCol, l.a);
+    circle(l.x, l.y, l.s);
   }
 }
 
-// ─── Fraktaler Nadelbaum ───
-function drawFractalConifer(x, y, h, bright, maxDepth, wind, detailed) {
-  let trunkLen = h * 0.32;
+// ─── Collect Conifer branches + needles ───
+function collectConifer(x, y, h, bright, maxD, wind, branches, leaves, detailed) {
   let trunkW = map(h, 100, 480, 2.5, 12);
-  // Stamm
-  stroke(45 * bright, 32 * bright, 20 * bright);
-  strokeWeight(trunkW);
-  line(x, y, x + wind * trunkLen * 2, y - trunkLen);
-  // Moos am Stamm
-  if (detailed && h > 150) {
-    noStroke();
-    for (let m = 0; m < 4; m++) {
-      fill(30, 75 * bright, 35, random(20, 45));
-      circle(x - trunkW / 2 + random(-1, 2), y - random(trunkLen * 0.1, trunkLen * 0.4), random(2, 5));
-    }
-  }
-  // Fraktale Äste
+  let trunkLen = h * 0.3;
   let tipX = x + wind * trunkLen * 2;
   let tipY = y - trunkLen;
-  drawConiferBranch(tipX, tipY, -HALF_PI + wind, h * 0.15, maxDepth, 0, bright, trunkW * 0.5);
+
+  // Trunk
+  branches.push({x1: x, y1: y, x2: tipX, y2: tipY,
+    r: 55*bright, g: 40*bright, bCol: 25*bright, a: 255*bright, w: trunkW, curved: false});
+
+  // Moos
+  if (detailed && h > 150) {
+    for (let m = 0; m < 4; m++) {
+      leaves.push({x: x - trunkW/2 + random(-1,2), y: y - random(trunkLen*0.1, trunkLen*0.4),
+        r: 30, g: 75*bright, bCol: 35, a: random(20,45), s: random(2,5)});
+    }
+  }
+
+  collectConiferBranch(tipX, tipY, -HALF_PI + wind, h * 0.14, maxD, 0, bright, trunkW * 0.45, branches, leaves);
 }
 
-function drawConiferBranch(x, y, angle, len, maxDepth, depth, bright, weight) {
-  if (depth > maxDepth || len < 2) return;
+function collectConiferBranch(x, y, angle, len, maxD, d, bright, w, branches, leaves) {
+  if (d > maxD || len < 1.5) return;
   let endX = x + cos(angle) * len;
   let endY = y + sin(angle) * len;
-  // Branch line
-  stroke(35 * bright + 8, 55 * bright + 12, 28 * bright + 5, lerp(255, 120, depth / maxDepth) * bright);
-  strokeWeight(max(0.3, weight * (1 - depth / maxDepth * 0.7)));
-  line(x, y, endX, endY);
-  // Needle clusters along branch
-  if (depth >= maxDepth - 1 || len < 6) {
-    noStroke();
-    let leafSize = len * random(0.4, 0.7);
-    let g = 45 * bright + random(15, 35);
-    fill(14 * bright + 8, g, 22 * bright + 6, lerp(200, 100, depth / maxDepth) * bright);
-    // Organic leaf cluster (overlapping ellipses)
-    for (let j = 0; j < 3; j++) {
-      ellipse(endX + random(-leafSize * 0.3, leafSize * 0.3),
-              endY + random(-leafSize * 0.3, leafSize * 0.2),
-              leafSize * random(0.6, 1.2), leafSize * random(0.4, 0.8));
+  let bw = max(0.2, w * pow(1 - d / (maxD + 1), 0.9));
+  let alpha = lerp(255, 100, d / maxD) * bright;
+
+  // Branch
+  branches.push({x1: x, y1: y, x2: endX, y2: endY,
+    r: 55*bright, g: 42*bright, bCol: 28*bright, a: alpha, w: bw, curved: false});
+
+  // Needle clusters at tips and along outer branches
+  if (d >= maxD - 2) {
+    let numLeaves = d >= maxD - 1 ? floor(random(4, 8)) : floor(random(2, 4));
+    for (let j = 0; j < numLeaves; j++) {
+      let lx = lerp(x, endX, random(0.3, 1.0)) + random(-len*0.2, len*0.2);
+      let ly = lerp(y, endY, random(0.3, 1.0)) + random(-len*0.2, len*0.15);
+      let ls = random(1.5, 4) * min(1, bright + 0.3);
+      let g = 50 * bright + random(15, 40);
+      leaves.push({x: lx, y: ly, r: 14*bright+8, g: g, bCol: 22*bright+6,
+        a: random(80, 170) * bright, s: ls});
     }
-    return;
   }
-  // Continue main trunk upward
-  let mainAngle = angle + random(-0.15, 0.15);
-  drawConiferBranch(endX, endY, mainAngle, len * random(0.78, 0.92), maxDepth, depth + 1, bright, weight);
-  // Side branches (2-4 per level)
-  let numSides = floor(random(2, 5));
-  for (let i = 0; i < numSides; i++) {
+
+  if (d >= maxD) return;
+
+  // Continue upward
+  collectConiferBranch(endX, endY, angle + random(-0.12, 0.12),
+    len * random(0.75, 0.9), maxD, d+1, bright, w, branches, leaves);
+
+  // Side branches
+  let sides = floor(random(2, 4));
+  for (let i = 0; i < sides; i++) {
     let side = i % 2 === 0 ? -1 : 1;
-    let sideAngle = angle + side * random(0.5, 1.3) + random(-0.15, 0.15);
-    // Branches droop slightly
-    if (sin(sideAngle) < 0) sideAngle += 0.15;
-    let sideLen = len * random(0.45, 0.75);
-    drawConiferBranch(endX, endY, sideAngle, sideLen, maxDepth, depth + 1, bright, weight * 0.6);
+    let sAngle = angle + side * random(0.5, 1.2) + random(-0.12, 0.12);
+    if (sin(sAngle) < 0) sAngle += 0.12;
+    collectConiferBranch(endX, endY, sAngle,
+      len * random(0.4, 0.7), maxD, d+1, bright, w*0.6, branches, leaves);
   }
 }
 
-// ─── Fraktaler Laubbaum ───
-function drawFractalDeciduous(x, y, h, bright, maxDepth, wind, detailed) {
-  let trunkLen = h * 0.3;
+// ─── Collect Deciduous branches + leaves ───
+function collectDeciduous(x, y, h, bright, maxD, wind, branches, leaves, detailed) {
   let trunkW = map(h, 100, 480, 2.5, 13);
-  // Draw trunk as thick branch
-  drawDeciduousBranch(x, y, -HALF_PI + wind * 0.5 + random(-0.08, 0.08),
-                      trunkLen, maxDepth, 0, bright, trunkW, wind);
+  let trunkLen = h * 0.3;
+
+  collectDeciduousBranch(x, y, -HALF_PI + wind*0.5 + random(-0.08, 0.08),
+    trunkLen, maxD, 0, bright, trunkW, wind, branches, leaves);
+
   // Roots
   if (detailed && h > 250) {
-    stroke(42 * bright, 30 * bright, 18 * bright, 60);
-    strokeWeight(1.5);
-    noFill();
     for (let r = 0; r < 3; r++) {
       let side = (r - 1);
-      beginShape();
-      vertex(x + side * trunkW * 0.3, y);
-      quadraticVertex(x + side * (trunkW + random(6, 14)), y + 3,
-                      x + side * (trunkW + random(12, 25)), y + random(4, 12));
-      endShape();
+      let rx = x + side * (trunkW + random(12, 25));
+      let ry = y + random(4, 12);
+      branches.push({x1: x + side*trunkW*0.3, y1: y, x2: rx, y2: ry,
+        mx: x + side*(trunkW+random(6,14)), my: y+3,
+        r: 42*bright, g: 30*bright, bCol: 18*bright, a: 60, w: 1.5, curved: true});
     }
   }
 }
 
-function drawDeciduousBranch(x, y, angle, len, maxDepth, depth, bright, weight, wind) {
-  if (depth > maxDepth || len < 2) return;
-  // Slight curve to each branch segment
-  let midAngle = angle + random(-0.1, 0.1) + wind * 0.3;
+function collectDeciduousBranch(x, y, angle, len, maxD, d, bright, w, wind, branches, leaves) {
+  if (d > maxD || len < 2) return;
+  let midAngle = angle + random(-0.12, 0.12) + wind * 0.2;
   let endX = x + cos(midAngle) * len;
   let endY = y + sin(midAngle) * len;
-  // Draw branch
-  let w = max(0.3, weight * pow(1 - depth / (maxDepth + 1), 1.2));
-  stroke(48 * bright, 35 * bright, 22 * bright, lerp(255, 140, depth / maxDepth));
-  strokeWeight(w);
-  // Slightly curved branch using quad
-  let mx = (x + endX) / 2 + random(-len * 0.08, len * 0.08);
-  let my = (y + endY) / 2 + random(-len * 0.08, len * 0.08);
-  noFill();
-  beginShape();
-  vertex(x, y);
-  quadraticVertex(mx, my, endX, endY);
-  endShape();
-  // Leaf clusters at tips
-  if (depth >= maxDepth - 1) {
-    noStroke();
-    let ls = len * random(0.8, 1.4);
-    // Multiple overlapping organic blobs
-    for (let j = 0; j < 4; j++) {
-      let g = 48 * bright + random(10, 35);
-      fill(16 * bright + 6 + j, g, 24 * bright + 4, random(60, 100) * bright);
-      ellipse(endX + random(-ls * 0.4, ls * 0.4),
-              endY + random(-ls * 0.4, ls * 0.3),
-              ls * random(0.5, 1.0), ls * random(0.4, 0.8));
+  let bw = max(0.3, w * pow(1 - d / (maxD + 1), 1.2));
+
+  // Curved branch
+  let mx = (x+endX)/2 + random(-len*0.1, len*0.1);
+  let my = (y+endY)/2 + random(-len*0.1, len*0.1);
+  branches.push({x1: x, y1: y, x2: endX, y2: endY, mx: mx, my: my,
+    r: 55*bright, g: 40*bright, bCol: 25*bright,
+    a: lerp(255, 120, d/maxD), w: bw, curved: true});
+
+  // Leaves at tips – many small circles spread around branch ends
+  if (d >= maxD - 2) {
+    let numL = d >= maxD - 1 ? floor(random(6, 14)) : floor(random(3, 6));
+    for (let j = 0; j < numL; j++) {
+      let spread = len * 0.35;
+      let lx = endX + random(-spread, spread);
+      let ly = endY + random(-spread, spread * 0.7);
+      let ls = random(2, 5) * min(1, bright + 0.2);
+      let gBase = 50 * bright + random(10, 40);
+      // Variation: some lighter (top), some darker
+      let lightBoost = (endY - ly) > 0 ? random(5, 15) : 0;
+      leaves.push({x: lx, y: ly,
+        r: 16*bright + 6, g: gBase + lightBoost, bCol: 24*bright + 4,
+        a: random(70, 150) * bright, s: ls});
     }
-    // Light highlight on top of leaf cluster
-    fill(28 * bright + 18, 68 * bright + 25, 32 * bright + 12, 40 * bright);
-    ellipse(endX + random(-ls * 0.2, ls * 0.2), endY - ls * 0.2,
-            ls * 0.5, ls * 0.3);
-    return;
   }
-  // Fork into 2-3 branches
-  let numBranches = depth < 2 ? floor(random(2, 4)) : floor(random(2, 3));
-  let spreadBase = map(depth, 0, maxDepth, 0.35, 0.7);
+
+  if (d >= maxD) return;
+
+  let numBranches = d < 2 ? floor(random(2, 4)) : floor(random(2, 3));
+  let spread = map(d, 0, maxD, 0.35, 0.7);
   for (let i = 0; i < numBranches; i++) {
-    let childAngle = midAngle + (i - (numBranches - 1) / 2) * spreadBase + random(-0.2, 0.2);
-    // Gravity: heavier branches droop
-    if (depth > 1 && sin(childAngle) > -0.2) childAngle -= 0.1;
-    let childLen = len * random(0.6, 0.82);
-    drawDeciduousBranch(endX, endY, childAngle, childLen, maxDepth, depth + 1, bright, weight, wind);
+    let cAngle = midAngle + (i - (numBranches-1)/2) * spread + random(-0.2, 0.2);
+    if (d > 1 && sin(cAngle) > -0.15) cAngle -= 0.1;
+    collectDeciduousBranch(endX, endY, cAngle,
+      len * random(0.58, 0.8), maxD, d+1, bright, w, wind, branches, leaves);
   }
 }
 
-// ─── Fraktale Birke ───
-function drawFractalBirch(x, y, h, bright, maxDepth, wind, detailed) {
-  let trunkLen = h * 0.4;
+// ─── Collect Birch branches + leaves ───
+function collectBirch(x, y, h, bright, maxD, wind, branches, leaves, detailed) {
   let trunkW = map(h, 100, 480, 2, 8);
-  // White birch trunk
-  stroke(lerp(140, 200, bright), lerp(135, 195, bright), lerp(120, 180, bright), 200 * bright);
-  strokeWeight(trunkW);
+  let trunkLen = h * 0.4;
   let topX = x + wind * trunkLen;
   let topY = y - trunkLen;
-  line(x, y, topX, topY);
-  // Dark marks on birch bark
+
+  // White trunk
+  branches.push({x1: x, y1: y, x2: topX, y2: topY,
+    r: lerp(140,200,bright), g: lerp(135,195,bright), bCol: lerp(120,180,bright),
+    a: 200*bright, w: trunkW, curved: false});
+
+  // Dark bark marks
   if (detailed) {
-    stroke(40 * bright, 35 * bright, 28 * bright, 50);
-    strokeWeight(0.6);
     for (let i = 0; i < 6; i++) {
-      let my = y - random(trunkLen * 0.05, trunkLen * 0.85);
-      let mx = lerp(x, topX, (y - my) / trunkLen);
-      line(mx - trunkW * 0.4, my, mx + trunkW * 0.4, my + random(-1, 1));
+      let my2 = y - random(trunkLen*0.05, trunkLen*0.85);
+      let mx2 = lerp(x, topX, (y-my2)/trunkLen);
+      branches.push({x1: mx2-trunkW*0.4, y1: my2, x2: mx2+trunkW*0.4, y2: my2+random(-1,1),
+        r: 40*bright, g: 35*bright, bCol: 28*bright, a: 50, w: 0.6, curved: false});
     }
   }
-  // Droopy fractal branches
+
+  // Droopy side branches
   let numMain = floor(random(3, 6));
   for (let i = 0; i < numMain; i++) {
     let t = random(0.3, 0.95);
     let bx = lerp(x, topX, t);
     let by = lerp(y, topY, t);
     let side = random() < 0.5 ? -1 : 1;
-    let bAngle = side * random(0.4, 1.1) + random(-0.1, 0.1);
-    let bLen = h * random(0.05, 0.12);
-    drawBirchBranch(bx, by, bAngle, bLen, min(maxDepth - 1, 4), 0, bright);
+    let bAngle = side * random(0.4, 1.0) + random(-0.1, 0.1);
+    collectBirchBranch(bx, by, bAngle, h*random(0.05,0.12), min(maxD-1,5), 0, bright, branches, leaves);
   }
-  // Top branches
-  drawBirchBranch(topX, topY, -HALF_PI + random(-0.3, 0.3), h * 0.08, min(maxDepth, 4), 0, bright);
+  collectBirchBranch(topX, topY, -HALF_PI+random(-0.3,0.3), h*0.08, min(maxD,5), 0, bright, branches, leaves);
 }
 
-function drawBirchBranch(x, y, angle, len, maxD, d, bright) {
-  if (d > maxD || len < 2) return;
+function collectBirchBranch(x, y, angle, len, maxD, d, bright, branches, leaves) {
+  if (d > maxD || len < 1.5) return;
   let endX = x + cos(angle) * len;
-  let endY = y + sin(angle) * len;
-  // Droopy: add gravity
-  endY += len * 0.15;
-  stroke(80 * bright, 65 * bright, 45 * bright, lerp(160, 80, d / maxD));
-  strokeWeight(max(0.3, lerp(1.5, 0.3, d / maxD)));
-  line(x, y, endX, endY);
-  // Leaf clusters at tips
-  if (d >= maxD - 1) {
-    noStroke();
-    let ls = len * random(0.6, 1.2);
-    for (let j = 0; j < 3; j++) {
-      // Lighter green for birch
-      fill(20 * bright + 12, 55 * bright + random(15, 30), 25 * bright + 8, random(50, 85) * bright);
-      ellipse(endX + random(-ls * 0.3, ls * 0.3),
-              endY + random(-ls * 0.2, ls * 0.3),
-              ls * random(0.4, 0.9), ls * random(0.3, 0.7));
+  let endY = y + sin(angle) * len + len * 0.15; // Droop
+
+  let bw = max(0.2, lerp(1.5, 0.2, d/maxD));
+  branches.push({x1: x, y1: y, x2: endX, y2: endY,
+    r: 80*bright, g: 65*bright, bCol: 45*bright,
+    a: lerp(160,70,d/maxD), w: bw, curved: false});
+
+  // Small leaves at tips
+  if (d >= maxD - 2) {
+    let numL = d >= maxD - 1 ? floor(random(5, 10)) : floor(random(2, 5));
+    for (let j = 0; j < numL; j++) {
+      let spread = len * 0.3;
+      let lx = endX + random(-spread, spread);
+      let ly = endY + random(-spread*0.5, spread*0.8);
+      let ls = random(1.5, 4) * min(1, bright + 0.2);
+      leaves.push({x: lx, y: ly,
+        r: 22*bright+10, g: 58*bright+random(12,28), bCol: 26*bright+6,
+        a: random(60,130)*bright, s: ls});
     }
-    return;
   }
-  // Sub-branches (droopy)
+
+  if (d >= maxD) return;
   let num = floor(random(2, 4));
   for (let i = 0; i < num; i++) {
-    let cAngle = angle + random(-0.5, 0.5);
-    // Droop bias
-    cAngle += 0.15;
-    drawBirchBranch(endX, endY, cAngle, len * random(0.5, 0.75), maxD, d + 1, bright);
+    let cAngle = angle + random(-0.5, 0.5) + 0.12; // Droop
+    collectBirchBranch(endX, endY, cAngle, len*random(0.5,0.75), maxD, d+1, bright, branches, leaves);
   }
 }
 
