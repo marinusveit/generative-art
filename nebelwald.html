@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nebelwald – Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Nebelwald</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Nebelwald – Fichtenbestand im Morgennebel, fast monochrom
+// ============================================================
+
+const PAL = {
+  mist: '#e9ebe6',   // Nebelweiß
+  veil: '#d6ddd5',   // heller Dunst
+  sage: '#a0aea4',   // kühles Graugrün
+  pine: '#4c5f55',   // Tannengrün
+  ink:  '#101a17',   // Tinte
+};
+
+// Hintergrundverlauf: oben Licht, unten Waldboden
+const BG = [
+  [0.00, '#f1f3ef'],
+  [0.26, '#e7ebe5'],
+  [0.55, '#d0d8cf'],
+  [0.80, '#a8b3ab'],
+  [1.00, '#7c8a81'],
+];
+
+function setup() {
+  Poster.init({ name: 'nebelwald', aspect: 3 / 4, generate: generate });
+}
+
+// ---------- Bild ----------
+
+function generate(W, H) {
+  // Komposition wird zuerst festgelegt, damit Licht und Lücke zusammenpassen.
+  const gapSide = random() < 0.5 ? 0.34 : 0.66;          // Drittelregel, zwei Fenster
+  const gapX = W * (gapSide + random(-0.045, 0.045));
+  const hillSlope = random(-0.11, 0.11);                  // Hangneigung des Bestands
+  const fogDensity = random(0.78, 1.28);
+  const layers = floor(random(7, 11));                    // 7 bis 10 Tiefenebenen
+
+  background(PAL.mist);
+  Poster.gradient(0, 0, W, H, BG, 400);
+
+  // Versteckte Sonne im Nebel, leicht Richtung Lücke gerückt
+  const sunX = lerp(W * 0.5, gapX, 0.5);
+  const sunY = H * 0.19;
+  Poster.glow(sunX, sunY, W * 0.72, '#ffffff', 52, 20);
+  Poster.glow(sunX, sunY, W * 0.30, '#ffffff', 46, 16);
+
+  for (let i = 0; i < layers; i++) {
+    const t = layers > 1 ? i / (layers - 1) : 1;          // 0 hinten, 1 vorne
+    drawFogBand(W, H, t, fogDensity, i);
+    drawTreeRow(W, H, t, i, gapX, hillSlope);
+    if (i === 1) drawBirds(W, H, gapX);                   // Vögel liegen im fernen Dunst
+  }
+
+  drawForeground(W, H, gapX, hillSlope);
+
+  // Papier zum Schluss
+  Poster.paperFibers(W, H * 0.62, { alpha: 7, cell: 6, scale: 0.045 });
+  Poster.vignette(W, H, { strength: 26, color: '#2b3831', steps: 18 });
+  Poster.grain(W, H, { alpha: 17, density: 0.20 });
+}
+
+// ---------- Nebel ----------
+
+/** Bodennebel einer Ebene: weicher Verlauf nach oben plus einzelne Schwaden. */
+function drawFogBand(W, H, t, density, idx) {
+  const baseY = layerBaseY(H, t);
+  const top = baseY - layerHeight(H, t) * 1.05;
+  const bot = H;                                           // nie eine Unterkante im Bild
+  if (bot <= top) return;
+
+  // Ein echter Verlauf statt gestapelter Streifen: sonst addiert sich das Alpha
+  // an den Streifenkanten zu sichtbaren Linien.
+  const maxA = (13 + 30 * (1 - t)) * density;
+  const ramp = max(1, min(baseY, H) - top);                // Aufblendstrecke nach oben
+  const g = drawingContext.createLinearGradient(0, top, 0, bot);
+  const stops = 28;
+  for (let k = 0; k <= stops; k++) {
+    const y = top + (bot - top) * (k / stops);
+    const u = constrain((y - top) / ramp, 0, 1);
+    const sm = u * u * (3 - 2 * u);                        // weiches Auslaufen nach oben
+    const n = noise(idx * 13.7, y * 0.004);
+    const a = maxA * sm * (0.72 + 0.62 * n) / 255;
+    g.addColorStop(k / stops, 'rgba(238,241,237,' + a.toFixed(4) + ')');
+  }
+  drawingContext.save();
+  drawingContext.fillStyle = g;
+  drawingContext.fillRect(0, top, W, bot - top);
+  drawingContext.restore();
+
+  // Schwaden brechen die Horizontale auf
+  const wisps = floor(random(2, 5));
+  for (let i = 0; i < wisps; i++) {
+    const wx = random(-W * 0.1, W * 1.1);
+    const wy = lerp(bot, top, random(0.05, 0.55));
+    const r = W * random(0.18, 0.34);
+    Poster.glow(wx, wy, r, '#f2f4f0', (7 + 9 * (1 - t)) * density, 22);
+  }
+}
+
+// ---------- Ebenen ----------
+
+function layerBaseY(H, t) {
+  return H * (0.44 + 0.70 * pow(t, 1.55));
+}
+
+function layerHeight(H, t) {
+  return H * (0.085 + 0.80 * pow(t, 1.9));
+}
+
+function layerColor(t) {
+  return lerpColor(color('#c6cfc7'), color(PAL.ink), pow(t, 0.85));
+}
+
+/** Bodenlinie mit Hang und leichter Welle. */
+function groundY(W, H, x, base, slope, idx) {
+  return base + slope * (x - W * 0.5) + (noise(x * 0.0035, idx * 9.3) - 0.5) * H * 0.022;
+}
+
+function drawTreeRow(W, H, t, idx, gapX, hillSlope) {
+  const base = layerBaseY(H, t);
+  const h0 = layerHeight(H, t);
+  const slope = hillSlope * (0.25 + 0.75 * t);
+  const count = max(3, round(lerp(44, 4, pow(t, 1.15))));
+  const gapR = W * (t < 0.25 ? 0.02 : 0.04 + 0.20 * t);   // Korridor öffnet sich nach vorn
+  const col = layerColor(t);
+  const detail = constrain((t - 0.45) / 0.5, 0, 1);
+
+  const trees = [];
+  for (let i = 0; i < count; i++) {
+    const x = lerp(-W * 0.06, W * 1.06, (i + random(0.15, 0.85)) / count);
+    if (abs(x - gapX) < gapR * random(0.75, 1.25)) continue;
+    const h = h0 * random(0.74, 1.22);
+    trees.push({ x: x, y: groundY(W, H, x, base, slope, idx), h: h });
+  }
+  trees.sort(function (a, b) { return a.y - b.y; });        // hintere zuerst
+
+  for (const tr of trees) spruce(tr.x, tr.y, tr.h, col, detail, 230 + 25 * t);
+  dissolveFeet(W, H, base, t);
+}
+
+/** Bodennebel direkt an der Fußlinie einer Reihe, damit keine harte Kante bleibt. */
+function dissolveFeet(W, H, baseY, t) {
+  const top = baseY - H * (0.05 + 0.05 * t);
+  const bot = baseY + H * 0.16;                       // läuft nach unten weich aus
+  const peak = (baseY + H * 0.02 - top) / (bot - top);
+  const g = drawingContext.createLinearGradient(0, top, 0, bot);
+  const maxA = 0.55 + 0.25 * (1 - t);
+  g.addColorStop(0, 'rgba(238,241,237,0)');
+  g.addColorStop(peak * 0.6, 'rgba(238,241,237,' + (maxA * 0.45).toFixed(3) + ')');
+  g.addColorStop(peak, 'rgba(238,241,237,' + maxA.toFixed(3) + ')');
+  g.addColorStop(1, 'rgba(238,241,237,0)');
+  drawingContext.save();
+  drawingContext.fillStyle = g;
+  drawingContext.fillRect(0, top, W, bot - top);
+  drawingContext.restore();
+}
+
+/** Zwei bis vier große Fichten, am Rand angeschnitten, nie mittig. */
+function drawForeground(W, H, gapX, hillSlope) {
+  const n = floor(random(2, 5));
+  const spots = [];
+  const leftFirst = gapX > W * 0.5;
+  const edges = leftFirst
+    ? [[-0.10, 0.14], [0.86, 1.10], [0.16, 0.30], [0.74, 0.90]]
+    : [[0.86, 1.10], [-0.10, 0.14], [0.72, 0.88], [0.14, 0.28]];
+  for (let i = 0; i < n; i++) {
+    const e = edges[i % edges.length];
+    const x = W * random(e[0], e[1]);
+    if (abs(x - gapX) < W * 0.20) continue;
+    spots.push(x);
+  }
+  const base = H * 1.16;
+  for (let i = 0; i < spots.length; i++) {
+    const x = spots[i];
+    const h = H * random(1.02, 1.34);
+    const y = groundY(W, H, x, base, hillSlope * 1.1, 77 + i);
+    spruce(x, y, h, color(PAL.ink), 1, 255);
+  }
+}
+
+// ---------- Fichte ----------
+
+/**
+ * Fichtensilhouette als ein geschlossener Umriss: schmale Hüllkurve, darauf
+ * viele kurze, leicht hängende Zweigspitzen mit unregelmäßiger Länge.
+ * detail 0..1 steuert die Zahl der Zweigspitzen (fern = grob, nah = fein).
+ */
+function spruce(x, baseY, h, col, detail, alpha) {
+  const lean = random(-0.04, 0.04);
+  const broken = random() < 0.08;
+  const topFrac = broken ? random(0.80, 0.90) : 1.0;
+  const tipY = baseY - h * topFrac;
+  const maxHalf = h * random(0.14, 0.19);
+  const nz = random(1000);
+  const ax = (u) => x + lean * h * u;                   // Stammachse, u = 0 Fuß .. 1 Spitze
+  // Zweigspitzen je Seite: nah ~ alle 7 Einheiten, fern ~ alle 16
+  const N = max(6, round((h * topFrac) / lerp(16, 7, detail)));
+  const sideScale = [random(0.85, 1.12), random(0.85, 1.12)];
+
+  // Hüllkurve: oben schnell breiter werdend, unten fast linear, plus grobe Beulen
+  function envelope(u, side) {
+    const base = pow(1 - u, 0.72) * maxHalf * sideScale[side];
+    const lump = 0.78 + 0.44 * noise(nz + side * 31.7, u * 5.5);
+    return base * lump;
+  }
+
+  const pts = [];
+  // Leittrieb: kurze, dünne Spitze
+  pts.push({ x: ax(1), y: tipY - (broken ? 0 : h * 0.01) });
+  for (let side = 0; side < 2; side++) {
+    const sgn = side === 0 ? -1 : 1;
+    // Seite 0 läuft von oben nach unten, Seite 1 von unten nach oben
+    for (let k = 0; k <= N; k++) {
+      const kk = side === 0 ? k : N - k;
+      const u = 1 - kk / N;                              // Höhe: 1 = Spitze
+      const y = tipY + (kk / N) * h * topFrac;
+      const R = envelope(u, side);
+      // Zweigspitze: Länge streut deutlich, einzelne Zweige stehen weit heraus
+      const len = R * (0.82 + 0.3 * noise(nz + side * 7.1 + kk * 0.9, 3.3)) * (random() < 0.07 ? 1.22 : 1);
+      const droop = len * random(0.10, 0.30);             // hängt nach unten
+      const tip = { x: ax(u) + sgn * len, y: y + droop };
+      // Kerbe zwischen den Zweigen: nur wenig tiefer als die Spitzen, sonst wird es stachelig
+      const notch = { x: ax(u) + sgn * len * random(0.70, 0.84), y: y + droop * 0.6 + (h * topFrac / N) * 0.55 };
+      if (side === 0) { pts.push(tip); pts.push(notch); }
+      else { pts.push(notch); pts.push(tip); }
+    }
+    // Fuß zwischen den Seiten: Seite 0 endet unten, Seite 1 beginnt unten.
+    // Stünde der Fuß am Ende, liefe eine Kante quer durch den Baum (Streifen).
+    if (side === 0) {
+      const footW = maxHalf * 0.10;
+      pts.push({ x: ax(0) - footW, y: baseY + h * 0.02 });
+      pts.push({ x: ax(0) + footW, y: baseY + h * 0.02 });
+    }
+  }
+
+  noStroke();
+  fill(red(col), green(col), blue(col), alpha);
+  beginShape();
+  for (const p of pts) vertex(p.x, p.y);
+  endShape(CLOSE);
+
+  // Nahe Bäume: etwas hellere Zweigfächer im Inneren, damit die Fläche nicht tot wirkt
+  if (detail > 0.6) {
+    const cLight = lerpColor(col, color(PAL.mist), 0.10);
+    fill(red(cLight), green(cLight), blue(cLight), alpha * 0.9);
+    const fans = round(N * 0.6);
+    for (let i = 0; i < fans; i++) {
+      const u = random(0.08, 0.85);
+      const y = tipY + (1 - u) * h * topFrac;
+      const sgn = random() < 0.5 ? -1 : 1;
+      const R = envelope(u, sgn < 0 ? 0 : 1) * random(0.35, 0.8);
+      triangle(ax(u), y, ax(u) + sgn * R, y + R * 0.28, ax(u) + sgn * R * 0.6, y + R * 0.10 + 2);
+    }
+  }
+}
+
+// ---------- Vögel ----------
+
+function drawBirds(W, H, gapX) {
+  const n = floor(random(2, 6));
+  const cx = gapX + random(-W * 0.06, W * 0.06);
+  const cy = H * random(0.09, 0.19);
+  noFill();
+  stroke(Poster.rgba(PAL.pine, 120));
+  strokeJoin(ROUND);
+  for (let i = 0; i < n; i++) {
+    const bx = cx + random(-W * 0.15, W * 0.15);
+    const by = cy + random(-H * 0.05, H * 0.05);
+    const sz = H * random(0.007, 0.014);
+    const tiltL = random(0.55, 1.0), tiltR = random(0.55, 1.0);
+    strokeWeight(sz * 0.16);
+    beginShape();
+    vertex(bx - sz, by - sz * 0.42 * tiltL);
+    quadraticVertex(bx - sz * 0.42, by + sz * 0.16, bx, by);
+    quadraticVertex(bx + sz * 0.42, by + sz * 0.16, bx + sz, by - sz * 0.42 * tiltR);
+    endShape();
+  }
+  noStroke();
+}
+  </script>
+</body>
+</html>

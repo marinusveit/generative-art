@@ -15,7 +15,7 @@ for (const file of files) {
   
   const name = file.replace('.html', '');
   await page.screenshot({ 
-    path: `/data/workspace/projects/generative-art/${name}.png`,
+    path: `shots/${name}.png`,
     clip: { x: 0, y: 0, width: 1200, height: 900 }
   });
   console.log(`Screenshot saved: ${name}.png`);

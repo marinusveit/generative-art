@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NAME – Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">NAME</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// NAME – Beschreibung in einem Satz
+// ============================================================
+
+const PAL = {
+  paper: '#f2ead8',
+  ink:   '#1d2430',
+};
+
+function setup() {
+  Poster.init({ name: 'NAME', aspect: 3 / 4, generate: generate });
+}
+
+// W, H sind logische Maße (lange Seite 1200). Alles wird per scale() skaliert,
+// strokeWeight und Größen daher in logischen Einheiten angeben.
+function generate(W, H) {
+  background(PAL.paper);
+  // ... Ebenen von hinten nach vorne ...
+  Poster.grain(W, H, { alpha: 14 });
+}
+  </script>
+</body>
+</html>

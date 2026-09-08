@@ -1,0 +1,37 @@
+/* Gemeinsames Layout für Poster-Sketches: Bild mittig, Bedienleiste darunter. */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  background: #17181a;
+  color: #b9b4a8;
+  font-family: 'IBM Plex Mono', 'Courier New', monospace;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  overflow: hidden;
+}
+#poster-stage { display: flex; align-items: center; justify-content: center; }
+#poster-stage canvas { display: block; box-shadow: 0 30px 80px rgba(0,0,0,0.55); }
+#poster-ui {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  padding: 10px 16px; font-size: 12px; letter-spacing: 0.5px;
+  background: rgba(23,24,26,0.92); border-top: 1px solid #2a2c30;
+}
+#poster-ui .name { color: #e6dfd0; margin-right: 6px; }
+#poster-ui .dim { color: #6e6a62; }
+#poster-ui input {
+  width: 92px; background: #101113; color: #e6dfd0; border: 1px solid #3a3d42;
+  padding: 5px 8px; font: inherit; text-align: right;
+}
+#poster-ui button {
+  background: #24262a; color: #e6dfd0; border: 1px solid #45484e;
+  padding: 6px 14px; font: inherit; cursor: pointer; letter-spacing: 0.5px;
+}
+#poster-ui button:hover { background: #e6dfd0; color: #17181a; }
+#poster-ui button:disabled { opacity: 0.5; cursor: wait; }
+#poster-ui a { color: #8f8a80; text-decoration: none; }
+#poster-ui a:hover { color: #e6dfd0; }
+#poster-ui[hidden] { display: none !important; }

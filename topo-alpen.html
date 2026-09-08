@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Topo Alpen – Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Topo Alpen</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Topo Alpen – topografischer Kartendruck, Gold und Kupfer auf tiefem Grün
+// ============================================================
+
+const PAL = {
+  base:   '#0b1f14',  // sehr dunkles Grün, Kartengrund
+  gold:   '#d4a545',  // Hauptlinien
+  copper: '#b5713a',  // Zwischenlinien
+  light:  '#efd58a',  // Akzente, Schrift
+  water:  '#10302a',  // Seefläche
+};
+
+const CELL    = 5;    // Gitterweite in logischen Einheiten
+const LEVELS  = 34;   // Anzahl Höhenlinien
+const MAIN_EVERY = 5; // jede n-te Linie ist Hauptlinie
+const MARGIN  = 40;   // Rand innen bis Rahmen
+
+let cols, rows, hGrid, lakeGrid;
+let PEAK, PEAK2, LAKE, SUMMIT, ox, oy, META;
+
+function setup() {
+  Poster.init({ name: 'topo-alpen', aspect: 3 / 4, generate: generate });
+}
+
+// W, H sind logische Maße (900 × 1200).
+function generate(W, H) {
+  background(PAL.base);
+  buildScene(W, H);
+  const mains = drawContours(W, H);
+  drawLake(W, H);
+  drawCircuitry(W, H, mains);
+  drawFrame(W, H);
+  // Dichte bewusst niedrig: Poster.grain kostet je Punkt einen rect()-Aufruf,
+  // 0.8 wären 860 000 Aufrufe und allein 8 s Renderzeit.
+  Poster.grain(W, H, { alpha: 13, density: 0.15, size: 1.2 });
+}
+
+// ---------- Geländemodell ----------
+
+function buildScene(W, H) {
+  ox = random(400);
+  oy = random(400);
+
+  // Hauptgipfel im Blickfang-Fenster, Nebengipfel versetzt dahinter
+  PEAK = {
+    x: random(0.40, 0.60) * W,
+    y: random(0.35, 0.50) * H,
+    r: random(0.25, 0.32) * H,
+    ar: random(0.85, 1.15),
+    amp: 1.10,
+    o: random(50),
+  };
+  const side = random() < 0.5 ? -1 : 1;
+  PEAK2 = {
+    x: constrain(PEAK.x + side * random(0.30, 0.42) * W, 0.14 * W, 0.86 * W),
+    y: constrain(PEAK.y + random(-0.22, 0.06) * H, 0.13 * H, 0.42 * H),
+    r: random(0.13, 0.17) * H,
+    ar: random(0.8, 1.2),
+    amp: 0.58,
+    o: random(50) + 90,
+  };
+  LAKE = {
+    x: random(0.38, 0.60) * W,
+    y: random(0.735, 0.795) * H,
+    rx: random(0.13, 0.185) * W,
+    ry: random(0.042, 0.062) * H,
+  };
+
+  META = {
+    lat: floor(random(45, 48)),
+    latm: floor(random(0, 60)),
+    lon: floor(random(7, 14)),
+    lonm: floor(random(0, 60)),
+    elev: floor(random(2380, 3480)),
+    sheet: floor(random(100, 999)),
+  };
+
+  cols = floor(W / CELL) + 1;
+  rows = floor(H / CELL) + 1;
+  hGrid = new Float32Array(cols * rows);
+  lakeGrid = new Float32Array(cols * rows);
+  let best = -Infinity;
+  SUMMIT = { x: PEAK.x, y: PEAK.y };
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const x = i * CELL, y = j * CELL;
+      const h = heightAt(x, y, H);
+      hGrid[j * cols + i] = h;
+      lakeGrid[j * cols + i] = lakeAt(x, y);
+      // Der höchste Gitterpunkt ist der echte Gipfel; der Marker sitzt sonst
+      // neben dem innersten Ring, weil die Winkelmodulation den Kegel verzieht.
+      if (h > best) { best = h; SUMMIT.x = x; SUMMIT.y = y; }
+    }
+  }
+}
+
+// Einzelnes Massiv: Kegel, dessen Radius über den Winkel moduliert wird. Das
+// erzeugt Grate und Runsen statt konzentrischer Ringe.
+function massif(x, y, p) {
+  const dx = (x - p.x) / p.r;
+  const dy = (y - p.y) / (p.r * p.ar);
+  const d0 = Math.sqrt(dx * dx + dy * dy);
+  const a = Math.atan2(y - p.y, x - p.x);
+  const spur = Poster.fbm(Math.cos(a) * 2.3 + p.o, Math.sin(a) * 2.3 + p.o * 0.6, 3, 2.0, 0.5);
+  const w = Poster.fbm(x * 0.0038 + p.o, y * 0.0038 + p.o * 0.7, 3, 2.0, 0.55);
+  const d = d0 * (0.60 + 0.56 * spur + 0.30 * w);
+  // Exponent unter 2 hält die Kuppe schmal, sonst bleibt der Gipfel eine leere Fläche
+  return p.amp * Math.exp(-1.12 * Math.pow(d, 1.35));
+}
+
+// Die Höhe wird vom Massiv dominiert; das Rauschen liefert nur die Unregelmäßigkeit.
+// Sonst zerfällt die Karte in gleichförmige Flecken statt in einen Gipfel.
+function heightAt(x, y, H) {
+  const hh = H || 1200;
+  const nx = x * 0.0017 + ox, ny = y * 0.0017 + oy;
+  const base = Poster.fbm(nx, ny, 4, 2.05, 0.5);
+  const r = Poster.fbm(nx * 2.3 + 7.3, ny * 2.3 + 2.9, 3, 2.1, 0.5);
+  const ridge = 1 - Math.abs(2 * r - 1);          // scharfe Grate statt runder Hügel
+  const fine = Poster.fbm(nx * 6.5 + 3.1, ny * 6.5 + 9.4, 3, 2.0, 0.5);
+  const relief = 0.26 * base + 0.20 * ridge * ridge + 0.06 * fine;
+  const m = massif(x, y, PEAK) + massif(x, y, PEAK2);
+  // Relief nur am Berg voll wirksam: die Ebene bleibt ruhig, das Massiv behält Struktur
+  let h = m + relief * (0.42 + 0.80 * constrain(m, 0, 1));
+  h -= 0.46 * Math.pow(y / hh, 1.5);               // Gefälle nach unten ins Tal
+  // Talbecken: senkt das Gelände um den See ab, Linien laufen dort weit auseinander
+  h -= 0.26 * constrain(lakeAt(x, y) * 0.9 + 0.58, 0, 1);
+  return h;
+}
+
+// Seefeld: positiv innerhalb des Sees, durch Rauschen unregelmäßig berandet
+function lakeAt(x, y) {
+  // Domain Warp: die Koordinate wird verschoben, das gibt Buchten und Landzungen
+  // statt einer verrauschten Ellipse.
+  const ax = Poster.fbm(x * 0.0058 + 3.4, y * 0.0058 + 7.1, 3, 2.0, 0.5) - 0.5;
+  const ay = Poster.fbm(x * 0.0058 + 21.9, y * 0.0058 + 13.6, 3, 2.0, 0.5) - 0.5;
+  const dx = (x - LAKE.x + ax * LAKE.rx * 1.25) / LAKE.rx;
+  const dy = (y - LAKE.y + ay * LAKE.ry * 1.8) / LAKE.ry;
+  const d = Math.sqrt(dx * dx + dy * dy);
+  const w = Poster.fbm(x * 0.0115 + 31.7, y * 0.0115 + 12.3, 3, 2.2, 0.55);
+  return 1 - d * (0.68 + 0.66 * w);
+}
+
+// ---------- Marching Squares ----------
+
+// Liefert Segmente [x1,y1,x2,y2] für eine Höhenstufe.
+function marching(grid, level) {
+  const segs = [];
+  for (let j = 0; j < rows - 1; j++) {
+    for (let i = 0; i < cols - 1; i++) {
+      const a = grid[j * cols + i];
+      const b = grid[j * cols + i + 1];
+      const c = grid[(j + 1) * cols + i + 1];
+      const d = grid[(j + 1) * cols + i];
+      let idx = 0;
+      if (a > level) idx |= 8;
+      if (b > level) idx |= 4;
+      if (c > level) idx |= 2;
+      if (d > level) idx |= 1;
+      if (idx === 0 || idx === 15) continue;
+
+      const x0 = i * CELL, y0 = j * CELL;
+      const top = () => [x0 + CELL * ((level - a) / (b - a)), y0];
+      const rt  = () => [x0 + CELL, y0 + CELL * ((level - b) / (c - b))];
+      const bot = () => [x0 + CELL * ((level - d) / (c - d)), y0 + CELL];
+      const lf  = () => [x0, y0 + CELL * ((level - a) / (d - a))];
+
+      let p, q;
+      switch (idx) {
+        case 1:  case 14: p = lf();  q = bot(); break;
+        case 2:  case 13: p = bot(); q = rt();  break;
+        case 3:  case 12: p = lf();  q = rt();  break;
+        case 4:  case 11: p = top(); q = rt();  break;
+        case 6:  case 9:  p = top(); q = bot(); break;
+        case 7:  case 8:  p = lf();  q = top(); break;
+        case 5: case 10: {
+          // Sattelpunkt: Mittelwert entscheidet, wie die beiden Linien laufen
+          const mid = (a + b + c + d) / 4;
+          const t = top(), r2 = rt(), bo = bot(), l = lf();
+          if ((idx === 5) === (mid > level)) {
+            segs.push([l[0], l[1], t[0], t[1]]);
+            segs.push([bo[0], bo[1], r2[0], r2[1]]);
+          } else {
+            segs.push([l[0], l[1], bo[0], bo[1]]);
+            segs.push([t[0], t[1], r2[0], r2[1]]);
+          }
+          continue;
+        }
+      }
+      segs.push([p[0], p[1], q[0], q[1]]);
+    }
+  }
+  return segs;
+}
+
+function ptKey(x, y) {
+  return (Math.round(x * 64)) + '_' + (Math.round(y * 64));
+}
+
+// Segmente zu durchgehenden Polylinien verketten (verhindert Lücken und Perlen)
+function chain(segs) {
+  const adj = new Map();
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    for (const k of [ptKey(s[0], s[1]), ptKey(s[2], s[3])]) {
+      let l = adj.get(k);
+      if (!l) { l = []; adj.set(k, l); }
+      l.push(i);
+    }
+  }
+  const used = new Uint8Array(segs.length);
+  const out = [];
+
+  function extend(pts) {
+    for (;;) {
+      const p = pts[pts.length - 1];
+      const key = ptKey(p[0], p[1]);
+      const list = adj.get(key);
+      if (!list) return;
+      let nx = -1;
+      for (let m = 0; m < list.length; m++) if (!used[list[m]]) { nx = list[m]; break; }
+      if (nx < 0) return;
+      used[nx] = 1;
+      const s = segs[nx];
+      if (ptKey(s[0], s[1]) === key) pts.push([s[2], s[3]]);
+      else pts.push([s[0], s[1]]);
+    }
+  }
+
+  for (let i = 0; i < segs.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const s = segs[i];
+    const pts = [[s[0], s[1]], [s[2], s[3]]];
+    extend(pts);
+    pts.reverse();
+    extend(pts);
+    out.push(pts);
+  }
+  return out;
+}
+
+// Chaikin: rundet die 45°-Ecken der Marching Squares weg
+function smoothPoly(pts, passes) {
+  let p = pts;
+  const closed = p.length > 3 &&
+    Math.abs(p[0][0] - p[p.length - 1][0]) < 0.01 &&
+    Math.abs(p[0][1] - p[p.length - 1][1]) < 0.01;
+  for (let n = 0; n < passes; n++) {
+    const q = [];
+    if (!closed) q.push(p[0]);
+    for (let i = 0; i < p.length - 1; i++) {
+      const a = p[i], b = p[i + 1];
+      q.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
+      q.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    if (!closed) q.push(p[p.length - 1]);
+    else q.push(q[0]);
+    p = q;
+  }
+  return p;
+}
+
+function strokePoly(pts) {
+  beginShape();
+  for (let i = 0; i < pts.length; i++) vertex(pts[i][0], pts[i][1]);
+  endShape();
+}
+
+// ---------- Höhenlinien ----------
+
+function drawContours(W, H) {
+  let mn = Infinity, mx = -Infinity;
+  for (let i = 0; i < hGrid.length; i++) {
+    if (hGrid[i] < mn) mn = hGrid[i];
+    if (hGrid[i] > mx) mx = hGrid[i];
+  }
+  const span = mx - mn;
+  const mains = [];
+  noFill();
+  strokeJoin(ROUND);
+  strokeCap(ROUND);
+
+  for (let i = 0; i < LEVELS; i++) {
+    const t = (i + 0.5) / LEVELS;
+    const level = mn + span * (0.05 + 0.93 * t);
+    const isMain = (i % MAIN_EVERY) === 0;
+    if (isMain) {
+      stroke(Poster.rgba(PAL.gold, 190 + 55 * t));
+      strokeWeight(1.4);
+    } else {
+      stroke(Poster.rgba(PAL.copper, 168 + 62 * t));
+      strokeWeight(0.7);
+    }
+    const polys = chain(marching(hGrid, level));
+    for (let k = 0; k < polys.length; k++) {
+      if (polys[k].length < 5) continue;   // Splitter weglassen
+      const sp = smoothPoly(polys[k], 2);
+      strokePoly(sp);
+      if (isMain && sp.length > 40) mains.push(sp);
+    }
+  }
+  return mains;
+}
+
+// ---------- See ----------
+
+function drawLake(W, H) {
+  const polys = chain(marching(lakeGrid, 0));
+  const shores = [];
+  for (let k = 0; k < polys.length; k++) {
+    if (polys[k].length < 12) continue;
+    shores.push(smoothPoly(polys[k], 2));
+  }
+  if (!shores.length) return;
+
+  // Fläche füllen, dann die Höhenlinien darunter sind verdeckt
+  noStroke();
+  fill(PAL.water);
+  for (const s of shores) {
+    beginShape();
+    for (const p of s) vertex(p[0], p[1]);
+    endShape(CLOSE);
+  }
+
+  // Wasserlinien: waagerechte Striche, an den Ufern ausgedünnt
+  strokeCap(ROUND);
+  const y0 = LAKE.y - LAKE.ry * 2.4, y1 = LAKE.y + LAKE.ry * 2.4;
+  for (let y = y0; y <= y1; y += 9) {
+    if (random() < 0.14) continue;   // unregelmäßige Lücken, kein Rasterblock
+    let runStart = null;
+    let prevIn = false;
+    for (let x = LAKE.x - LAKE.rx * 2.6; x <= LAKE.x + LAKE.rx * 2.6; x += 2) {
+      const inside = lakeAt(x, y) > 0;
+      if (inside && !prevIn) runStart = x;
+      if (!inside && prevIn && runStart !== null) {
+        emitWaterLine(runStart, x, y);
+        runStart = null;
+      }
+      prevIn = inside;
+    }
+  }
+
+  // Uferlinie in Gold
+  noFill();
+  stroke(Poster.rgba(PAL.gold, 225));
+  strokeWeight(1.4);
+  for (const s of shores) {
+    beginShape();
+    for (const p of s) vertex(p[0], p[1]);
+    endShape(CLOSE);
+  }
+}
+
+function emitWaterLine(xa, xb, y) {
+  const len = xb - xa;
+  if (len < 26) return;
+  const inset = 7 + len * 0.06;
+  const a = xa + inset, b = xb - inset;
+  if (b - a < 12) return;
+  const alpha = map(min(len, 220), 26, 220, 22, 62);
+  stroke(Poster.rgba(PAL.gold, alpha));
+  strokeWeight(0.55);
+  line(a, y, b, y);
+}
+
+// ---------- PCB-Akzente ----------
+
+function drawCircuitry(W, H, mains) {
+  const vias = pickVias(W, H, mains);
+  drawTraces(W, H);
+  for (const v of vias) drawVia(v[0], v[1]);
+  drawSummit(W, H);
+}
+
+// Vias an Knicken der Hauptlinien, mit Mindestabstand verteilt
+function pickVias(W, H, mains) {
+  const cand = [];
+  for (const p of mains) {
+    const step = 8;
+    for (let i = step; i < p.length - step; i += 5) {
+      const ax = p[i][0] - p[i - step][0], ay = p[i][1] - p[i - step][1];
+      const bx = p[i + step][0] - p[i][0], by = p[i + step][1] - p[i][1];
+      const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      if (la < 1e-3 || lb < 1e-3) continue;
+      const dot = (ax * bx + ay * by) / (la * lb);
+      const ang = Math.acos(constrain(dot, -1, 1));
+      if (ang < 0.85) continue;
+      const x = p[i][0], y = p[i][1];
+      if (x < MARGIN + 40 || x > W - MARGIN - 40) continue;
+      if (y < MARGIN + 40 || y > H - MARGIN - 90) continue;
+      if (lakeAt(x, y) > -0.15) continue;
+      // nur an den Flanken des Massivs, nicht verstreut in der Ebene
+      const dS = Math.hypot(x - SUMMIT.x, y - SUMMIT.y);
+      if (dS < 90 || dS > 0.46 * H) continue;
+      cand.push([x, y, ang]);
+    }
+  }
+  // Reihenfolge mischen, damit nicht alles auf einer Linie sitzt
+  for (let i = cand.length - 1; i > 0; i--) {
+    const j = floor(random(i + 1));
+    const t = cand[i]; cand[i] = cand[j]; cand[j] = t;
+  }
+  const picked = [];
+  const target = floor(random(7, 12));
+  for (const c of cand) {
+    if (picked.length >= target) break;
+    let ok = true;
+    for (const q of picked) if (Math.hypot(q[0] - c[0], q[1] - c[1]) < 95) { ok = false; break; }
+    if (ok) picked.push(c);
+  }
+  return picked;
+}
+
+function drawVia(x, y) {
+  noStroke();
+  fill(Poster.rgba(PAL.base, 235));
+  circle(x, y, 10);
+  noFill();
+  stroke(Poster.rgba(PAL.light, 235));
+  strokeWeight(1.0);
+  circle(x, y, 6.4);
+  noStroke();
+  fill(Poster.rgba(PAL.light, 235));
+  circle(x, y, 2.4);
+}
+
+// Ein bis zwei Leiterbahnen vom Gipfel: 45°-Schenkel, dann Achse, Ende mit Pad
+function drawTraces(W, H) {
+  const n = random() < 0.6 ? 1 : 2;
+  const dirs = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
+  for (let i = dirs.length - 1; i > 0; i--) {
+    const j = floor(random(i + 1));
+    const t = dirs[i]; dirs[i] = dirs[j]; dirs[j] = t;
+  }
+  // Zwei Bahnen sollen nicht beide nach unten laufen, sonst hängen sie wie Drähte
+  if (n === 2 && dirs[0][1] === dirs[1][1]) {
+    for (let i = 2; i < dirs.length; i++) {
+      if (dirs[i][1] !== dirs[0][1]) { const t = dirs[1]; dirs[1] = dirs[i]; dirs[i] = t; break; }
+    }
+  }
+  stroke(Poster.rgba(PAL.light, 165));
+  strokeWeight(0.9);
+  strokeCap(SQUARE);
+  noFill();
+
+  for (let k = 0; k < n; k++) {
+    const d = dirs[k];
+    const l1 = random(100, 155);
+    let x1 = SUMMIT.x + d[0] * l1, y1 = SUMMIT.y + d[1] * l1;
+    const horiz = random() < 0.5;
+    const l2 = random(55, 105);
+    let x2 = x1 + (horiz ? d[0] * l2 : 0);
+    let y2 = y1 + (horiz ? 0 : d[1] * l2);
+    x2 = constrain(x2, MARGIN + 60, W - MARGIN - 60);
+    y2 = constrain(y2, MARGIN + 60, H - MARGIN - 110);
+    if (lakeAt(x2, y2) > -0.2) continue;
+    if (Math.hypot(x2 - SUMMIT.x, y2 - SUMMIT.y) < 120) continue;
+    line(SUMMIT.x + d[0] * 9, SUMMIT.y + d[1] * 9, x1, y1);
+    line(x1, y1, x2, y2);
+    noStroke();
+    fill(Poster.rgba(PAL.base, 230));
+    circle(x2, y2, 13);
+    fill(Poster.rgba(PAL.light, 230));
+    circle(x2, y2, 7);
+    noStroke();
+    fill(Poster.rgba(PAL.base, 255));
+    circle(x2, y2, 2.6);
+    stroke(Poster.rgba(PAL.light, 165));
+    strokeWeight(0.9);
+    noFill();
+  }
+  strokeCap(ROUND);
+}
+
+// Gipfelkreuz mit Höhenzahl
+function drawSummit(W, H) {
+  const x = SUMMIT.x, y = SUMMIT.y;
+  noStroke();
+  fill(Poster.rgba(PAL.base, 210));
+  circle(x, y, 17);
+  stroke(Poster.rgba(PAL.light, 250));
+  strokeWeight(1.3);
+  line(x - 6, y, x + 6, y);
+  line(x, y - 6, x, y + 6);
+  noStroke();
+  fill(Poster.rgba(PAL.light, 250));
+  textFont('monospace');
+  textSize(12);
+  const right = x < W * 0.62;
+  textAlign(right ? LEFT : RIGHT, CENTER);
+  const lx = right ? x + 12 : x - 12;
+  // kleiner Grund hinter der Zahl, damit sie über den Linien liest
+  const w = textWidth(String(META.elev)) + 6;
+  fill(Poster.rgba(PAL.base, 215));
+  rect(right ? lx - 3 : lx - w + 3, y - 8, w, 16);
+  fill(Poster.rgba(PAL.light, 250));
+  text(String(META.elev), lx, y);
+  textAlign(LEFT, BASELINE);
+}
+
+// ---------- Rahmen und Titelblock ----------
+
+function drawFrame(W, H) {
+  // Rand freistellen
+  noStroke();
+  fill(PAL.base);
+  rect(0, 0, W, MARGIN);
+  rect(0, H - MARGIN, W, MARGIN);
+  rect(0, 0, MARGIN, H);
+  rect(W - MARGIN, 0, MARGIN, H);
+
+  // Titelblock als Kartusche unten links, innerhalb des Rahmens
+  const bx = MARGIN + 1, by = H - MARGIN - 63;
+  const bw = 268, bh = 62;
+  fill(Poster.rgba(PAL.base, 232));
+  rect(bx, by, bw, bh);
+  stroke(Poster.rgba(PAL.gold, 150));
+  strokeWeight(0.7);
+  line(bx, by, bx + bw, by);
+  line(bx + bw, by, bx + bw, by + bh);
+  noStroke();
+
+  textFont('monospace');
+  textAlign(LEFT, BASELINE);
+  fill(Poster.rgba(PAL.light, 240));
+  textSize(15);
+  tracked('ALPEN', bx + 14, by + 26, 3.2);
+  fill(Poster.rgba(PAL.gold, 205));
+  textSize(9);
+  tracked(META.lat + '°' + nn(META.latm) + "' N   " + META.lon + '°' + nn(META.lonm) + "' E",
+          bx + 14, by + 41, 1.0);
+  fill(Poster.rgba(PAL.copper, 215));
+  textSize(7.5);
+  tracked('ÄQUIDISTANZ 40 M   BLATT ' + META.sheet, bx + 14, by + 54, 0.9);
+
+  // Doppelter Goldrahmen
+  noFill();
+  stroke(Poster.rgba(PAL.gold, 215));
+  strokeWeight(1.4);
+  rect(MARGIN, MARGIN, W - 2 * MARGIN, H - 2 * MARGIN);
+  stroke(Poster.rgba(PAL.gold, 110));
+  strokeWeight(0.6);
+  rect(MARGIN + 7, MARGIN + 7, W - 2 * MARGIN - 14, H - 2 * MARGIN - 14);
+  noStroke();
+}
+
+function tracked(txt, x, y, sp) {
+  let cx = x;
+  for (const ch of txt) { text(ch, cx, y); cx += textWidth(ch) + sp; }
+}
+
+function nn(v) { return v < 10 ? '0' + v : String(v); }
+  </script>
+</body>
+</html>

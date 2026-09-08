@@ -1,40 +1,46 @@
-# Generative Art – Natur × PCB/Wireframe
+# Generative Art – Naturmotive als Poster
 
-Generative Kunst-Prototypen die Naturmotive im Circuit-Board / Wireframe-Stil darstellen.
+Generative Bilder mit Naturbezug, gedacht für den Druck und die Wand. Jeder Sketch
+ist eine eigenständige HTML-Datei mit p5.js via CDN, kein Build-Schritt.
 
-## Sketches öffnen
-
-Einfach die HTML-Dateien im Browser öffnen:
+## Öffnen
 
 ```bash
-# macOS
-open forest-circuit.html
-open alpine-wireframe.html
-open wave-traces.html
-
-# Linux
-xdg-open forest-circuit.html
-
-# Oder direkt im Browser: File → Open
+python3 -m http.server 3002
+# dann http://127.0.0.1:3002/gallery.html
 ```
 
-Jeder Reload generiert eine neue Variation. Der Seed wird links oben angezeigt.
+`gallery.html` zeigt alle Motive; ein Klick auf den Titel öffnet das Poster.
+Direkt per Datei öffnen geht ebenfalls (`xdg-open mondsee.html`).
 
-## Sketches
+## Poster-Serie (September 2026)
 
-### 🌲 `forest-circuit.html`
-Wald-Szene mit Bäumen aus Leiterbahnen. L-System-artige Verzweigungen mit 45°-Winkeln, Vias an Knotenpunkten, Grashalme als feine PCB-Traces. Dunkelgrüne Farbpalette mit Kupfer-Akzenten und Glühwürmchen.
+| Datei | Motiv | Format |
+|---|---|---|
+| `mondsee.html` | Kahler Solitärbaum am Ufer, Mond, Mondstraße | 3:4 |
+| `alpengluehen.html` | Gestaffelte Bergkämme im Morgenlicht auf hellem Papier | 3:4 |
+| `nebelwald.html` | Fichten in Tiefenebenen, Nebel, fast monochrom | 3:4 |
+| `grosse-welle.html` | Brechende Welle im Holzschnitt-Stil | 3:2 |
+| `topo-alpen.html` | Höhenlinien in Gold und Kupfer auf Tiefgrün | 3:4 |
 
-### ⛰️ `alpine-wireframe.html`
-Bayerische Alpen als Topographie-Wireframe. Geschichtete Konturlinien bilden Bergsilhouetten, verbunden durch Circuit-Traces. Nachthimmel mit Sternen, See-Reflexion im Vordergrund. Blau-Palette mit Gold-Vias.
+Bedienung in jedem Poster: Taste `R` würfelt einen neuen Seed, Taste `S` speichert
+ein PNG mit 4800 px langer Seite (60×80 cm bei 200 dpi). Der Seed steht in der URL
+(`?seed=12345`) und lässt sich in der Leiste eintippen. `?ui=0` blendet die Leiste aus.
 
-### 🌊 `wave-traces.html`
-Hokusai-inspirierte Wellenszene aus Flow-Field-Traces. Parallele PCB-Leiterbahnen folgen der Wellenbewegung, spiralförmige Gischt am Wellenkamm. Tiefes Ozeanblau mit Mond-Reflexion.
+Gemeinsames Fundament: `poster.js` (Format, Skalierung, Export, Rausch- und
+Papierhelfer) und `poster.css`. Gestaltungsregeln stehen in `ART-DIRECTION.md`.
 
-## Technologie
-- **p5.js** via CDN (keine Installation nötig)
-- Perlin Noise, Flow Fields, L-Systems
-- PCB-Stil: 45°/90°-Winkel, Vias, parallele Traces
+## Alte Sketches (Februar 2026)
 
-## Export
-Jeder Sketch hat einen "Save PNG" Button (oben rechts) zum Exportieren in Druckqualität (1200×800).
+`index.html`, `forest-circuit.html`, `alpine-wireframe.html`, `wave-traces.html`,
+`enchanted-pond.html` bleiben zum Vergleich erhalten. Sie nutzen `shared.js`.
+
+## Screenshots
+
+```bash
+./shot.sh mondsee 7 shots/mondsee-7.png            # Portrait
+./shot.sh grosse-welle 7 shots/welle-7.png landscape
+./_console.sh mondsee 7                            # JS-Fehler? Leer = gut
+```
+
+Beides braucht den laufenden Server auf Port 3002 und Google Chrome.

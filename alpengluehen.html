@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Alpenglühen – Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Alpenglühen</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Alpenglühen – helle Bergkämme in Pfirsichlicht, Risograph-Look
+// ============================================================
+
+const PAL = {
+  cream: '#f9f2e6',   // Himmel oben, Schneelicht, Nebelkern
+  peach: '#f6dcc3',   // Himmelmitte und Nebelsaum
+  rose:  '#eab4a2',   // Horizontglut
+  haze:  '#b0a7c0',   // hinterste Kämme, lavendel-grau
+  ink:   '#1b2431',   // vorderste Kämme und Vordergrund
+};
+
+function setup() {
+  Poster.init({ name: 'alpengluehen', aspect: 3 / 4, generate: generate });
+}
+
+// ---------- Profile ----------
+
+// Ein Kamm besteht aus einer Grundhöhe, einem fbm-Relief und einigen
+// Gipfelspitzen, die als abgeflachte Dreiecke in das Relief gemischt werden.
+function makeRidge(W, opts) {
+  const peaks = [];
+  const count = opts.peakCount;
+  // Gipfel gleichmäßig verteilt, dann versetzt – vermeidet Klumpen
+  for (let i = 0; i < count; i++) {
+    const slot = (i + 0.5) / count;
+    const asym = random(0.55, 1.45);   // Flanken ungleich lang
+    peaks.push({
+      x: W * (slot + random(-0.18, 0.18) / count),
+      h: opts.peakH * random(0.55, 1.0),
+      w: opts.peakW * random(0.7, 1.25),
+      asym: asym,
+      sharpL: random(1.15, 1.75),
+      sharpR: random(1.15, 1.75),
+      off: random(1000),
+    });
+  }
+  const off = random(1000);
+  return function (x) {
+    const n = Poster.fbm(x * opts.freq + off, off * 0.31, 4, 2.1, 0.5);
+    let y = opts.baseY - (n - 0.45) * 2 * opts.amp;
+    // Feinrelief: bricht glatte Kanten auf
+    y -= (Poster.fbm(x * opts.freq * 4.3 + off * 1.7, off * 0.9, 3, 2.2, 0.5) - 0.5)
+         * opts.amp * 0.5;
+    for (let i = 0; i < peaks.length; i++) {
+      const p = peaks[i];
+      const left = x < p.x;
+      const w = left ? p.w * p.asym : p.w / p.asym;
+      const d = Math.abs(x - p.x) / w;
+      if (d >= 1) continue;
+      // Flanken unruhig, damit keine geraden Dreieckskanten entstehen
+      const wob = 0.74 + 0.30 * noise(x * 0.013 + p.off, p.off)
+                       + 0.22 * noise(x * 0.045 + p.off * 2.1, p.off);
+      y -= p.h * Math.pow(1 - d, left ? p.sharpL : p.sharpR) * wob;
+    }
+    return y;
+  };
+}
+
+function ridgeShape(W, H, prof, step) {
+  const st = step || 2.5;
+  beginShape();
+  vertex(-8, H + 12);
+  for (let x = -8; x <= W + 8; x += st) vertex(x, prof(x));
+  vertex(W + 8, prof(W + 8));
+  vertex(W + 8, H + 12);
+  endShape(CLOSE);
+}
+
+// ---------- Ebenen ----------
+
+function drawSky(W, H) {
+  // Zwischenstufen aus der Palette gemischt, damit nur PAL-Farben vorkommen
+  Poster.gradient(0, 0, W, H, [
+    [0.00, PAL.cream],
+    [0.34, lerpColor(color(PAL.cream), color(PAL.peach), 0.45)],
+    [0.62, PAL.peach],
+    [0.86, PAL.rose],
+    [1.00, lerpColor(color(PAL.rose), color(PAL.ink), 0.10)],
+  ], 220);
+}
+
+function drawSun(W, H, sun) {
+  Poster.glow(sun.x, sun.y, sun.r * 3.4, PAL.rose, 46, 30);
+  Poster.glow(sun.x, sun.y, sun.r * 1.7, PAL.cream, 60, 22);
+  noStroke();
+  fill(Poster.rgba(PAL.cream, 232));
+  circle(sun.x, sun.y, sun.r * 2);
+  // Zarter Rand, damit die Scheibe nicht ausgestanzt wirkt
+  noFill();
+  stroke(Poster.rgba(PAL.rose, 70));
+  strokeWeight(2.2);
+  circle(sun.x, sun.y, sun.r * 2);
+  noStroke();
+}
+
+// Schneelicht: kurze helle Striche direkt unter der Gratlinie, nur oberhalb
+// einer Höhengrenze und nur dort, wo das Rauschgatter offen ist.
+function drawSnow(W, prof, limitY, seedOff, sun) {
+  const st = 3;
+  strokeCap(ROUND);
+  const warm = color(PAL.rose);
+  const cold = color(PAL.cream);
+  for (let x = 0; x < W; x += st) {
+    const y = prof(x);
+    if (y > limitY) continue;
+    const gate = noise(x * 0.011 + seedOff, seedOff * 0.7);
+    if (gate < 0.44) continue;
+    const depth = constrain((limitY - y) / 80, 0, 1);
+    // Zur Sonne hin glüht der Grat wärmer und heller – das Alpenglühen selbst
+    const warmth = constrain(1 - Math.abs(x - sun.x) / (W * 0.6), 0, 1);
+    const a = (120 + 90 * warmth) * depth * constrain((gate - 0.44) / 0.22, 0, 1);
+    if (a < 6) continue;
+    const y2 = prof(x + st);
+    const drop = 2 + depth * 5;
+    const c = lerpColor(cold, warm, warmth * 0.7);
+    stroke(red(c), green(c), blue(c), a);
+    strokeWeight(1.1 + depth * 1.7);
+    line(x, y + drop, x + st, y2 + drop);
+  }
+  noStroke();
+}
+
+// Nebelband: helle, in der Dichte verrauschte Schwaden zwischen zwei Kämmen.
+// Aus gestapelten Rauschpolygonen statt aus einem Raster – sonst entsteht Moiré.
+function drawFog(W, yc, thickness, maxAlpha, seedOff) {
+  noStroke();
+  const patches = floor(random(2, 4));
+  for (let p = 0; p < patches; p++) {
+    const len = W * random(0.24, 0.58);
+    const x0 = random(-W * 0.12, W - len * 0.4);
+    const off = seedOff + p * 11.7;
+    const yBase = yc + random(-thickness * 0.35, thickness * 0.35);
+    // Mehrere Lagen: außen breit und schwach, innen schmal und dichter
+    for (let k = 0; k < 4; k++) {
+      const shrink = 1 - k * 0.21;
+      fill(Poster.rgba(k < 2 ? PAL.peach : PAL.cream, maxAlpha * (0.5 + k * 0.17)));
+      beginShape();
+      for (let x = x0; x <= x0 + len; x += 6) {
+        vertex(x, yBase - fogHalf(x, x0, len, off, thickness, shrink));
+      }
+      for (let x = x0 + len; x >= x0; x -= 6) {
+        vertex(x, yBase + fogHalf(x, x0, len, off + 53.1, thickness, shrink) * 0.75);
+      }
+      endShape(CLOSE);
+    }
+  }
+}
+
+function fogHalf(x, x0, len, off, thickness, shrink) {
+  const u = constrain((x - x0) / len, 0, 1);
+  const env = 1 - Math.pow(Math.abs(2 * u - 1), 1.7);   // weiche Enden ohne sin()
+  const d = Poster.fbm(x * 0.0045 + off, off * 0.37, 3, 2.0, 0.55);
+  return thickness * 0.5 * shrink * env * (0.35 + d * 1.1);
+}
+
+// ---------- Hauptbild ----------
+
+function generate(W, H) {
+  background(PAL.cream);
+  drawSky(W, H);
+  Poster.paperFibers(W, H * 0.82, { alpha: 8, cell: 5, scale: 0.05 });
+
+  // Blickfang: Sonne im Drittelfenster
+  const sun = {
+    x: W * random(0.30, 0.70),
+    y: H * random(0.28, 0.42),
+    r: random(90, 130),
+  };
+  drawSun(W, H, sun);
+
+  // Kämme: hinterster so gesetzt, dass die Scheibe angeschnitten wird
+  const n = floor(random(7, 10));
+  const rearY = constrain(sun.y + sun.r * random(0.30, 0.62), H * 0.38, H * 0.45);
+  const frontY = H * random(0.70, 0.78);
+
+  // Nebel nur ein- bis zweimal, sonst verschwimmt die Staffelung
+  const fogAt = {};
+  fogAt[floor(random(2, 5))] = true;
+  if (random() < 0.6) fogAt[floor(random(5, n - 1))] = true;
+
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const baseY = rearY + (frontY - rearY) * Math.pow(t, 1.35);
+    const prof = makeRidge(W, {
+      baseY: baseY,
+      amp: lerp(58, 34, t) * random(0.85, 1.15),
+      freq: lerp(0.0042, 0.0017, t),
+      peakCount: floor(random(2, 5)),
+      peakH: lerp(150, 62, Math.pow(t, 0.8)) * random(0.85, 1.15),
+      peakW: lerp(105, 230, t) * random(0.8, 1.2),
+    });
+
+    noStroke();
+    // Reine Tinte bleibt dem Vordergrund vorbehalten, sonst laufen die
+    // vorderen Kämme zu früh zusammen.
+    fill(Poster.atmos(PAL.haze, PAL.ink,
+         Math.pow(t, 1.12) * 0.86 + random(-0.03, 0.03)));
+    ridgeShape(W, H, prof);
+
+    // Schneelicht nur auf den hohen, hinteren Kämmen
+    if (t < 0.5) {
+      drawSnow(W, prof, baseY - lerp(58, 34, t) * 0.7, i * 37.7 + 3.1, sun);
+    }
+
+    if (fogAt[i]) {
+      drawFog(W, baseY + lerp(14, 26, t), lerp(42, 70, t), lerp(21, 15, t), i * 19.3 + 7.7);
+    }
+  }
+
+  // Vordergrund: ruhigste und dunkelste Fläche
+  // Kein flaches Band: der Vordergrund bekommt selbst Relief, sonst liest er
+  // sich als Wasserlinie.
+  const fgY = H * random(0.83, 0.88);
+  const fgProf = makeRidge(W, {
+    baseY: fgY,
+    amp: 34,
+    freq: 0.0016,
+    peakCount: 2,
+    peakH: 64,
+    peakW: 280,
+  });
+  noStroke();
+  fill(PAL.ink);
+  ridgeShape(W, H, fgProf, 3);
+
+  // Ein bis drei angedeutete Grate im Vordergrund, jeweils nur auf einem
+  // Ausschnitt der Breite – ganz durchlaufende Linien wirken wie Höhenlinien.
+  const crestCount = floor(random(1, 4));
+  for (let k = 0; k < crestCount; k++) {
+    const dy = 26 + k * random(26, 44);
+    const len = W * random(0.3, 0.65);
+    const x0 = random(-W * 0.1, W - len * 0.6);
+    stroke(Poster.rgba(PAL.haze, 26 - k * 5));
+    strokeWeight(1.2);
+    noFill();
+    beginShape();
+    for (let x = x0; x <= x0 + len; x += 4) {
+      vertex(x, fgProf(x) + dy + Poster.fbm(x * 0.004 + k * 13, k * 5, 3, 2, 0.5) * 14);
+    }
+    endShape();
+  }
+  noStroke();
+
+  Poster.vignette(W, H, { strength: 26, color: PAL.ink, steps: 34 });
+  Poster.grain(W, H, { alpha: 16, density: 0.22, size: 1.2 });
+}
+  </script>
+</body>
+</html>

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Galerie – Generative Poster</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #17181a; color: #b9b4a8; font-family: 'IBM Plex Mono', 'Courier New', monospace; padding: 32px; }
+    h1 { color: #e6dfd0; font-weight: 500; font-size: 20px; letter-spacing: 1px; margin-bottom: 6px; }
+    p.lead { color: #8f8a80; font-size: 13px; margin-bottom: 28px; max-width: 70ch; }
+    h2 { color: #8f8a80; font-weight: 500; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; margin: 36px 0 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 22px; }
+    .card { background: #1f2124; border: 1px solid #2a2c30; display: flex; flex-direction: column; }
+    .card .frame { position: relative; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; background: #101113; }
+    .card .frame.landscape { aspect-ratio: 3 / 2; }
+    .card iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+    .card .meta { padding: 12px 14px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+    .card .meta a { color: #e6dfd0; text-decoration: none; font-size: 14px; }
+    .card .meta a:hover { text-decoration: underline; }
+    .card .meta span { color: #6e6a62; font-size: 11px; }
+    .card .desc { padding: 0 14px 14px; color: #8f8a80; font-size: 12px; line-height: 1.5; }
+    .old .frame { aspect-ratio: 4 / 3; }
+  </style>
+</head>
+<body>
+  <h1>Generative Poster</h1>
+  <p class="lead">Jede Kachel ist ein lebender Sketch. Klick auf den Titel öffnet das Poster in voller Größe; dort lassen sich Seeds würfeln und PNGs in Druckauflösung speichern (Tasten R und S).</p>
+
+  <h2>Neue Serie (September 2026)</h2>
+  <div class="grid">
+    <div class="card">
+      <div class="frame"><iframe src="mondsee.html?ui=0&seed=7" loading="lazy" title="Mondsee"></iframe></div>
+      <div class="meta"><a href="mondsee.html?seed=7">Mondsee</a><span>3:4</span></div>
+      <div class="desc">Kahler Solitärbaum am Ufer, großer Mond, Mondstraße im stillen Wasser. Gegenstück zum Teich.</div>
+    </div>
+    <div class="card">
+      <div class="frame"><iframe src="alpengluehen.html?ui=0&seed=7" loading="lazy" title="Alpenglühen"></iframe></div>
+      <div class="meta"><a href="alpengluehen.html?seed=7">Alpenglühen</a><span>3:4</span></div>
+      <div class="desc">Gestaffelte Bergkämme im Morgenlicht, helles Papier, Risograph-Anmutung. Gegenstück zum Wireframe-Alpenbild.</div>
+    </div>
+    <div class="card">
+      <div class="frame"><iframe src="nebelwald.html?ui=0&seed=7" loading="lazy" title="Nebelwald"></iframe></div>
+      <div class="meta"><a href="nebelwald.html?seed=7">Nebelwald</a><span>3:4</span></div>
+      <div class="desc">Fichten in Tiefenebenen, Nebel dazwischen, fast monochrom. Gegenstück zum Circuit-Wald.</div>
+    </div>
+    <div class="card">
+      <div class="frame landscape"><iframe src="grosse-welle.html?ui=0&seed=7" loading="lazy" title="Große Welle"></iframe></div>
+      <div class="meta"><a href="grosse-welle.html?seed=7">Große Welle</a><span>3:2</span></div>
+      <div class="desc">Brechende Welle mit Schaumklauen im Holzschnitt-Stil, Preußischblau auf Papier. Gegenstück zu den Wave-Traces.</div>
+    </div>
+    <div class="card">
+      <div class="frame"><iframe src="topo-alpen.html?ui=0&seed=7" loading="lazy" title="Topo Alpen"></iframe></div>
+      <div class="meta"><a href="topo-alpen.html?seed=7">Topo Alpen</a><span>3:4</span></div>
+      <div class="desc">Höhenlinien in Gold und Kupfer auf Tiefgrün, ein Gipfel, ein See. Behält die Leiterbahn-DNA des alten Hauptsketches.</div>
+    </div>
+  </div>
+
+  <h2>Alte Sketches (Februar 2026, zum Vergleich)</h2>
+  <div class="grid">
+    <div class="card old"><div class="frame"><iframe src="index.html" loading="lazy" title="Alpine PCB"></iframe></div><div class="meta"><a href="index.html">Alpine PCB</a><span>alt</span></div></div>
+    <div class="card old"><div class="frame"><iframe src="forest-circuit.html" loading="lazy" title="Forest Circuit"></iframe></div><div class="meta"><a href="forest-circuit.html">Forest Circuit</a><span>alt</span></div></div>
+    <div class="card old"><div class="frame"><iframe src="alpine-wireframe.html" loading="lazy" title="Alpine Wireframe"></iframe></div><div class="meta"><a href="alpine-wireframe.html">Alpine Wireframe</a><span>alt</span></div></div>
+    <div class="card old"><div class="frame"><iframe src="wave-traces.html" loading="lazy" title="Wave Traces"></iframe></div><div class="meta"><a href="wave-traces.html">Wave Traces</a><span>alt</span></div></div>
+    <div class="card old"><div class="frame"><iframe src="enchanted-pond.html" loading="lazy" title="Enchanted Pond"></iframe></div><div class="meta"><a href="enchanted-pond.html">Enchanted Pond</a><span>alt</span></div></div>
+  </div>
+</body>
+</html>

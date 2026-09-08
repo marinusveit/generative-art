@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mondsee – Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Mondsee</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Mondsee – Ein kahler Solitärbaum am Ufer, großer Mond, stilles Wasser.
+// Portrait 3:4. Gegenstück zu enchanted-pond.html.
+// ============================================================
+
+const PAL = {
+  skyTop:   '#0f1430',
+  skyMid:   '#2a3160',
+  horizon:  '#b7776a',
+  glow:     '#e7c69c',
+  moon:     '#f4e8c8',
+  farHill:  '#3b3f6e',
+  water:    '#0c1329',
+  ink:      '#090c1a',
+};
+
+function setup() {
+  Poster.init({ name: 'mondsee', aspect: 3 / 4, generate: generate });
+}
+
+// ------------------------------------------------------------
+// Hauptaufbau: Himmel, Mond, Berge, Wasser mit Spiegelungen, Ufer, Baum
+// ------------------------------------------------------------
+function generate(W, H) {
+  const horizonY = H * random(0.56, 0.60);           // Wasserlinie hinten
+  const moon = { x: W * random(0.58, 0.72), y: H * random(0.24, 0.32), r: random(80, 105) };
+  const shoreY = H * random(0.655, 0.685);           // Unterkante der Landzunge
+  const tree = { x: W * random(0.27, 0.36), y: shoreY - 14, h: H * random(0.40, 0.46) };
+
+  drawSky(W, H, horizonY);
+  drawStars(W, H, moon);
+  drawMoon(moon);
+  const ridges = drawRidges(W, H, horizonY);
+
+  drawWater(W, H, horizonY);
+  drawRidgeReflection(W, H, horizonY, ridges);
+  drawMoonPath(W, H, horizonY, moon);
+
+  const land = buildLand(W, H, horizonY, shoreY, tree.x);
+  const branches = [];
+  growTree(tree.x, tree.y, tree.h * 0.28, random(0.0, 0.12), tree.h * 0.052, 0, branches, tree.h);
+
+  drawLandReflection(land, shoreY, W, H);
+  drawTreeReflection(branches, shoreY, H);
+  drawLand(land);
+  drawTree(branches);
+  drawReeds(W, H, land, shoreY);
+
+  Poster.grain(W, H, { alpha: 12, density: 0.7 });
+  Poster.vignette(W, H, { strength: 55, color: PAL.ink });
+}
+
+// ------------------------------------------------------------
+// Himmel und Gestirne
+// ------------------------------------------------------------
+function drawSky(W, H, horizonY) {
+  Poster.gradient(0, 0, W, horizonY + 2, [
+    [0.00, PAL.skyTop],
+    [0.45, PAL.skyMid],
+    [0.82, PAL.horizon],
+    [1.00, PAL.glow],
+  ], 220);
+  // Sanfte Wolkenbänder aus Rauschen, nur knapp über dem Horizont
+  noStroke();
+  for (let i = 0; i < 1400; i++) {
+    const y = horizonY - random(0, horizonY * 0.35) * random();
+    const x = random(W);
+    const d = noise(x * 0.004, y * 0.02);
+    if (d < 0.52) continue;
+    fill(Poster.rgba(PAL.glow, (d - 0.52) * 60));
+    ellipse(x, y, random(30, 90), random(2, 5));
+  }
+}
+
+function drawStars(W, H, moon) {
+  noStroke();
+  for (let i = 0; i < 220; i++) {
+    const x = random(W), y = random(H * 0.42) * random(0.6, 1);
+    const dm = dist(x, y, moon.x, moon.y);
+    if (dm < moon.r * 2.6) continue;                  // im Mondlicht keine Sterne
+    const b = random(0.2, 1);
+    const fade = map(y, 0, H * 0.42, 1, 0.25);        // unten am Himmel blasser
+    fill(Poster.rgba(PAL.moon, 200 * b * fade));
+    circle(x, y, random(0.8, 2.2) * b);
+  }
+}
+
+function drawMoon(m) {
+  Poster.glow(m.x, m.y, m.r * 3.6, PAL.glow, 52, 90);
+  noStroke();
+  fill(PAL.moon);
+  circle(m.x, m.y, m.r * 2);
+  // Mare-Flecken: weiche dunklere Rauschflecken
+  for (let i = 0; i < 2600; i++) {
+    const a = random(TWO_PI), rr = sqrt(random()) * m.r * 0.96;
+    const x = m.x + cos(a) * rr, y = m.y + sin(a) * rr;
+    const n = noise(x * 0.035, y * 0.035);
+    if (n < 0.5) continue;
+    fill(Poster.rgba('#b8a888', (n - 0.5) * 120));
+    circle(x, y, random(3, 7));
+  }
+  // Randabdunklung, damit die Scheibe rund wirkt
+  noFill();
+  for (let i = 0; i < 6; i++) {
+    stroke(Poster.rgba('#c9b993', 18));
+    strokeWeight(1.5);
+    circle(m.x, m.y, m.r * 2 - i * 1.6);
+  }
+  noStroke();
+}
+
+// ------------------------------------------------------------
+// Ferne Bergrücken (zwei Ebenen, zurückhaltend)
+// ------------------------------------------------------------
+function drawRidges(W, H, horizonY) {
+  const ridges = [];
+  const layers = 2;
+  for (let L = 0; L < layers; L++) {
+    const t = L / (layers - 1);
+    const base = horizonY - lerp(H * 0.075, H * 0.035, t);
+    const amp = lerp(H * 0.05, H * 0.03, t);
+    const off = random(1000);
+    const pts = [];
+    for (let x = 0; x <= W; x += 4) {
+      const n = Poster.fbm(x * 0.0022 + off, L * 7.7, 4);
+      const peak = pow(max(0, noise(x * 0.006 + off * 2) - 0.45), 1.3) * 3.2;
+      pts.push({ x, y: base - (n - 0.35) * amp - peak * amp * 0.6 });
+    }
+    const col = lerpColor(color(PAL.farHill), color(PAL.ink), 0.1 + t * 0.45);
+    ridges.push({ pts, col, horizonY });
+    noStroke();
+    fill(col);
+    beginShape();
+    vertex(0, horizonY + 2);
+    for (const p of pts) vertex(p.x, p.y);
+    vertex(W, horizonY + 2);
+    endShape(CLOSE);
+  }
+  return ridges;
+}
+
+function drawRidgeReflection(W, H, horizonY, ridges) {
+  for (const r of ridges) {
+    noStroke();
+    const c = r.col;
+    fill(red(c), green(c), blue(c), 38);
+    beginShape();
+    vertex(0, horizonY);
+    for (const p of r.pts) {
+      const wob = (noise(p.x * 0.02, 5) - 0.5) * 6;
+      vertex(p.x, horizonY + (horizonY - p.y) * 0.85 + wob);
+    }
+    vertex(W, horizonY);
+    endShape(CLOSE);
+  }
+}
+
+// ------------------------------------------------------------
+// Wasser, Mondstraße
+// ------------------------------------------------------------
+function drawWater(W, H, horizonY) {
+  Poster.gradient(0, horizonY, W, H - horizonY, [
+    [0.00, '#3d3f66'],
+    [0.10, '#20284c'],
+    [0.55, PAL.water],
+    [1.00, PAL.ink],
+  ], 200);
+  // Horizontlinie: feiner heller Saum
+  noStroke();
+  fill(Poster.rgba(PAL.glow, 40));
+  rect(0, horizonY, W, 1.2);
+}
+
+function drawMoonPath(W, H, horizonY, moon) {
+  noStroke();
+  const depth = H - horizonY;
+  for (let i = 0; i < 900; i++) {
+    const u = pow(random(), 1.6);                    // dichter nahe am Horizont
+    const y = horizonY + u * depth * 0.95;
+    const spread = lerp(moon.r * 0.35, moon.r * 2.2, u);
+    const x = moon.x + randomGaussian() * spread * 0.45 + (noise(y * 0.05) - 0.5) * spread;
+    const len = lerp(4, 40, u) * random(0.4, 1.2);
+    const a = lerp(95, 18, u) * random(0.4, 1);
+    fill(Poster.rgba(PAL.moon, a));
+    rect(x - len / 2, y, len, random(1, 2.2));
+  }
+}
+
+// ------------------------------------------------------------
+// Landzunge links, Rand aus Rauschen
+// ------------------------------------------------------------
+function buildLand(W, H, horizonY, shoreY, treeX) {
+  const pts = [];
+  const endX = max(treeX + W * 0.22, W * 0.5) + random(-20, 40);
+  const topY = shoreY - 26;
+  // Oberkante: leicht gewellt, läuft rechts in die Wasserlinie aus
+  for (let x = 0; x <= endX; x += 5) {
+    const t = x / endX;
+    const drop = pow(t, 3) * 26;                     // rechts abfallend
+    const n = (noise(x * 0.015, 3.3) - 0.5) * 8;
+    pts.push({ x, y: topY + drop + n });
+  }
+  // Unterkante (Wasserlinie der Zunge): fast gerade, minimal gewellt
+  const bottom = [];
+  for (let x = endX; x >= 0; x -= 5) {
+    const n = (noise(x * 0.02, 9.1) - 0.5) * 3;
+    bottom.push({ x, y: shoreY + n });
+  }
+  return { pts, bottom, endX, topY };
+}
+
+function drawLand(land) {
+  noStroke();
+  fill(PAL.ink);
+  beginShape();
+  vertex(0, land.topY);
+  for (const p of land.pts) vertex(p.x, p.y);
+  for (const p of land.bottom) vertex(p.x, p.y);
+  endShape(CLOSE);
+}
+
+function drawLandReflection(land, shoreY, W, H) {
+  noStroke();
+  fill(Poster.rgba(PAL.ink, 120));
+  beginShape();
+  for (const p of land.pts) vertex(p.x, shoreY + (shoreY - p.y) * 0.9 + (noise(p.x * 0.03, 1) - 0.5) * 4);
+  for (const p of land.bottom) vertex(p.x, p.y);
+  endShape(CLOSE);
+}
+
+// ------------------------------------------------------------
+// Baum: rekursiv, Da-Vinci-Regel, Segmentketten mit Rauschen
+// Winkel: 0 = nach oben, positiv = im Uhrzeigersinn
+// ------------------------------------------------------------
+function growTree(x, y, len, angle, width, depth, out, treeH) {
+  const segs = depth === 0 ? 5 : 4;
+  let px = x, py = y, a = angle;
+  const w0 = width;
+  const w1 = depth === 0 ? width * 0.78 : width * 0.72;
+  const chain = [];
+  // Jeder Ast bekommt eine eigene, gleichmäßige Krümmung plus feines Wackeln;
+  // dünne Zweige krümmen sich stärker als der Stamm.
+  const bend = depth === 0 ? random(-0.03, 0.03) : random(-0.14, 0.14) * (0.6 + depth * 0.12);
+  const wobble = 0.16 + depth * 0.05;
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs, t1 = (i + 1) / segs;
+    a += bend + (noise(px * 0.02, py * 0.02, depth) - 0.5) * wobble;
+    const L = len / segs;
+    const nx = px + sin(a) * L, ny = py - cos(a) * L;
+    chain.push({ x1: px, y1: py, x2: nx, y2: ny, w1: lerp(w0, w1, t0), w2: lerp(w0, w1, t1), depth });
+    px = nx; py = ny;
+  }
+  for (const c of chain) out.push(c);
+
+  // Zwischenast: gelegentlich ein kleiner Ast aus der Mitte der Kette
+  if (depth >= 1 && depth <= 5 && random() < 0.35) {
+    const m = chain[floor(chain.length / 2)];
+    const side = random() < 0.5 ? -1 : 1;
+    growTree(m.x1, m.y1, len * random(0.35, 0.5), a + side * random(0.7, 1.1),
+             w1 * 0.45, depth + 2, out, treeH);
+  }
+
+  if (depth >= 9 || w1 < 0.35 || len < 5) return;
+
+  // Aufteilung nach Da Vinci: Summe der Querschnitte bleibt erhalten
+  const nChildren = (depth <= 2 && random() < 0.35) ? 3 : 2;
+  let shares = [];
+  if (nChildren === 2) { const s = random(0.42, 0.62); shares = [s, 1 - s]; }
+  else { const s1 = random(0.32, 0.45), s2 = random(0.25, 0.35); shares = [s1, s2, 1 - s1 - s2]; }
+
+  // Richtungen: ein Kind führt weiter, die anderen zweigen ab
+  const spread = lerp(0.45, 0.75, min(depth, 5) / 5);
+  const dirs = [];
+  const lead = a + random(-0.18, 0.18);
+  dirs.push(lead);
+  const side = random() < 0.5 ? -1 : 1;
+  dirs.push(lead + side * random(spread * 0.7, spread * 1.3));
+  if (nChildren === 3) dirs.push(lead - side * random(spread * 0.6, spread * 1.1));
+
+  for (let i = 0; i < nChildren; i++) {
+    let ca = dirs[i];
+    // Aufwärtsdrang: Äste, die zu weit nach unten zeigen, werden zurückgezogen
+    if (abs(ca) > 1.55) ca = ca * 0.85;
+    // Leichter Wind: alles minimal nach rechts
+    ca += 0.03;
+    const cw = w1 * sqrt(shares[i]);
+    const cl = len * (i === 0 ? random(0.72, 0.88) : random(0.55, 0.75)) * (depth === 0 ? 1.25 : 1);
+    growTree(px, py, cl, ca, cw, depth + 1, out, treeH);
+  }
+}
+
+function branchQuad(g, b, hex, xShift, yMap) {
+  const a = atan2(b.y2 - b.y1, b.x2 - b.x1);
+  const nx = -sin(a), ny = cos(a);
+  const x1 = b.x1 + (xShift ? xShift(b.y1) : 0), x2 = b.x2 + (xShift ? xShift(b.y2) : 0);
+  const y1 = yMap ? yMap(b.y1) : b.y1, y2 = yMap ? yMap(b.y2) : b.y2;
+  const h1 = b.w1 / 2, h2 = b.w2 / 2;
+  g.fill(hex);
+  g.noStroke();
+  g.beginShape();
+  g.vertex(x1 + nx * h1, y1 + ny * h1);
+  g.vertex(x2 + nx * h2, y2 + ny * h2);
+  g.vertex(x2 - nx * h2, y2 - ny * h2);
+  g.vertex(x1 - nx * h1, y1 - ny * h1);
+  g.endShape(CLOSE);
+  // Runde Gelenke, damit die Kette keine Knicke zeigt
+  g.circle(x1, y1, b.w1);
+  g.circle(x2, y2, b.w2);
+}
+
+function drawTree(branches) {
+  // Wurzelansatz: kleiner Fuß unter dem Stamm
+  const trunk = branches[0];
+  noStroke();
+  fill(PAL.ink);
+  ellipse(trunk.x1, trunk.y1 + 4, trunk.w1 * 2.6, trunk.w1 * 0.9);
+  for (const b of branches) branchQuad(window, b, PAL.ink);
+}
+
+// Spiegelung in einen Puffer zeichnen und einmal halbtransparent einblenden.
+// So stapeln sich die Gelenkkreise nicht zu einer Perlenkette.
+function drawTreeReflection(branches, shoreY, H) {
+  const s = Poster.state.s;
+  const g = createGraphics(width, height);
+  g.pixelDensity(1);
+  g.scale(s);
+  const yMap = (y) => shoreY + (shoreY - y) * 0.9;
+  const xShift = (y) => (noise(y * 0.045, 77) - 0.5) * 10 * (1 + (shoreY - y) / 200);
+  for (const b of branches) branchQuad(g, b, PAL.ink, xShift, yMap);
+  // Nach unten ausblenden: Wasserfarbe mit steigender Deckkraft darüberlegen
+  const W = Poster.state.W;
+  g.noStroke();
+  const steps = 60;
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps;
+    const y0 = shoreY + t * (H - shoreY);
+    g.fill(Poster.rgba(PAL.water, 255 * pow(t, 0.8)));
+    g.rect(0, y0, W, (H - shoreY) / steps + 1);
+  }
+  push();
+  tint(255, 150);
+  image(g, 0, 0, W, H);
+  pop();
+  g.remove();
+  // Wasserstreifen über der Spiegelung: brechen sie in Bänder
+  noStroke();
+  for (let i = 0; i < 260; i++) {
+    const y = shoreY + random(0, H - shoreY) * random();
+    const x = random(0, 700);
+    fill(Poster.rgba(PAL.water, random(30, 90)));
+    rect(x, y, random(20, 120), random(1, 2.5));
+  }
+}
+
+// ------------------------------------------------------------
+// Schilf am Ufer, links unten, spärlich
+// ------------------------------------------------------------
+function drawReeds(W, H, land, shoreY) {
+  const n = floor(random(14, 26));
+  for (let i = 0; i < n; i++) {
+    const x = random(10, land.endX * 0.55);
+    const baseY = shoreY + random(-2, 6);
+    const h = random(40, 110);
+    const bend = random(-0.25, 0.25);
+    stroke(Poster.rgba(PAL.ink, 230));
+    strokeWeight(random(1, 2));
+    noFill();
+    beginShape();
+    for (let t = 0; t <= 1; t += 0.1) {
+      vertex(x + sin(t * 1.4) * bend * h, baseY - t * h);
+    }
+    endShape();
+    if (random() < 0.5) {
+      noStroke();
+      fill(PAL.ink);
+      const tx = x + sin(1.4) * bend * h, ty = baseY - h;
+      ellipse(tx, ty + 6, 3.2, 14);
+    }
+  }
+  noStroke();
+}
+  </script>
+</body>
+</html>

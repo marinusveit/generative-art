@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Große Welle – Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Große Welle</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Große Welle – brechende Welle im Stil eines japanischen Holzschnitts
+// ============================================================
+
+const PAL = {
+  paper:    '#e8dfc8',  // Papier-Beige
+  foam:     '#f4eedc',  // Schaum-Creme
+  prussian: '#1d3b5e',  // Preußischblau
+  indigo:   '#12213a',  // Indigo dunkel
+  mid:      '#3a6b95',  // Mittelblau
+  rose:     '#e6cfc4',  // Hauch Rosé
+};
+
+function setup() {
+  Poster.init({ name: 'grosse-welle', aspect: 3 / 2, generate: generate });
+}
+
+// ---------- Kurven- und Pfad-Werkzeug ----------
+
+/** Catmull-Rom-Interpolation eines Skalars. */
+function cm(a, b, c, d, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 +
+                (-a + 3 * b - 3 * c + d) * t3);
+}
+
+/** Dichte Punktliste durch Kontrollpunkte {x, y, a}; a = Rauschamplitude. */
+function spline(ctrl, per) {
+  const out = [];
+  const n = ctrl.length;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i];
+    const p2 = ctrl[i + 1], p3 = ctrl[Math.min(n - 1, i + 2)];
+    for (let j = 0; j < per; j++) {
+      const t = j / per;
+      out.push({
+        x: cm(p0.x, p1.x, p2.x, p3.x, t),
+        y: cm(p0.y, p1.y, p2.y, p3.y, t),
+        a: cm(p0.a || 0, p1.a || 0, p2.a || 0, p3.a || 0, t),
+      });
+    }
+  }
+  const last = ctrl[n - 1];
+  out.push({ x: last.x, y: last.y, a: last.a || 0 });
+  return out;
+}
+
+/** Tangente (normiert) an Stelle i eines Pfads. */
+function tangentAt(path, i) {
+  const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
+  let tx = b.x - a.x, ty = b.y - a.y;
+  const L = Math.hypot(tx, ty) || 1;
+  return { x: tx / L, y: ty / L };
+}
+
+// Die Pfade laufen so, dass die um +90° gedrehte Tangente ins Innere der Form
+// zeigt (Wellenkörper bzw. Wasser). Daraus folgen Schraffur- und Schaumseite.
+function innerNormal(path, i) {
+  const t = tangentAt(path, i);
+  return { x: -t.y, y: t.x };
+}
+
+/** Verschiebt jeden Punkt entlang seiner Normalen um rauschbasiertes Maß. */
+function displace(path, nz, freq) {
+  const out = [];
+  for (let i = 0; i < path.length; i++) {
+    const p = path[i];
+    const n = innerNormal(path, i);
+    const d = (Poster.fbm(nz + i * freq, 7.3, 3) - 0.5) * 2 * (p.a || 0);
+    out.push({ x: p.x + n.x * d, y: p.y + n.y * d, a: p.a });
+  }
+  return out;
+}
+
+/** Feine, hochfrequente Unruhe auf eine Kante legen. */
+function roughen(path, amp, freq, nz) {
+  const out = [];
+  for (let i = 0; i < path.length; i++) {
+    const n = innerNormal(path, i);
+    const w = amp * ((path[i].a || 1) > 3 ? 1 : 0.25);
+    const d = (noise(nz + i * freq, nz * 0.7) - 0.5) * 2 * w;
+    out.push({ x: path[i].x + n.x * d, y: path[i].y + n.y * d, a: path[i].a });
+  }
+  return out;
+}
+
+/** Pfad um d nach innen versetzen. */
+function offsetPath(path, d) {
+  const out = [];
+  for (let i = 0; i < path.length; i++) {
+    const n = innerNormal(path, i);
+    out.push({ x: path[i].x + n.x * d, y: path[i].y + n.y * d });
+  }
+  return out;
+}
+
+/**
+ * Versetzter Pfad, aufgeteilt in gültige Abschnitte: wo der Krümmungsradius
+ * kleiner als der Versatz ist, würde sich die Parallele umschlagen (Gekritzel).
+ * Solche Stellen werden ausgelassen.
+ */
+function offsetRuns(path, d) {
+  const runs = [];
+  let run = null;
+  for (let i = 0; i < path.length; i++) {
+    const t1 = tangentAt(path, Math.max(0, i - 1));
+    const t2 = tangentAt(path, Math.min(path.length - 1, i + 1));
+    const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
+    const ds = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const cross = constrain(t1.x * t2.y - t1.y * t2.x, -1, 1);
+    const kappa = Math.asin(cross) / ds;      // > 0: Krümmungsmittelpunkt innen
+    const ok = !(kappa > 0 && d * kappa > 0.8);
+    if (ok) {
+      const n = innerNormal(path, i);
+      if (!run) { run = []; runs.push(run); }
+      run.push({ x: path[i].x + n.x * d, y: path[i].y + n.y * d });
+    } else run = null;
+  }
+  return runs.filter(r => r.length > 3);
+}
+
+function polyShape(path, close) {
+  beginShape();
+  for (let i = 0; i < path.length; i++) vertex(path[i].x, path[i].y);
+  if (close) endShape(CLOSE); else endShape();
+}
+
+/** Clipping auf einen Pfad (Canvas-2D, arbeitet in logischen Koordinaten). */
+function clipTo(path) {
+  const ctx = drawingContext;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(path[0].x, path[0].y);
+  for (let i = 1; i < path.length; i++) ctx.lineTo(path[i].x, path[i].y);
+  ctx.closePath();
+  ctx.clip();
+}
+function unclip() { drawingContext.restore(); }
+
+/** Linie mit Lücken: zeichnet zusammenhängende Abschnitte über der Schwelle. */
+function brokenLine(path, thresh, nz, freq) {
+  const f = freq || 0.018;
+  let run = null;
+  for (let i = 0; i < path.length; i++) {
+    const v = noise(nz + i * f, nz * 0.31);
+    if (v > thresh) {
+      if (!run) run = [];
+      run.push(path[i]);
+    } else if (run) {
+      if (run.length > 3) polyShape(run, false);
+      run = null;
+    }
+  }
+  if (run && run.length > 3) polyShape(run, false);
+}
+
+// ---------- Schaum ----------
+
+/** Geschlossenes Schaumband entlang eines Kantenabschnitts. */
+function foamRibbon(path, i0, i1, w0, w1, nz) {
+  const upper = [], lower = [];
+  for (let i = i0; i <= i1; i++) {
+    const u = (i - i0) / Math.max(1, i1 - i0);
+    const w = lerp(w0, w1, u) * (0.45 + noise(nz + i * 0.06) * 1.2);
+    const n = innerNormal(path, i);
+    upper.push(path[i]);
+    lower.push({ x: path[i].x + n.x * w, y: path[i].y + n.y * w });
+  }
+  beginShape();
+  for (let i = 0; i < upper.length; i++) vertex(upper[i].x, upper[i].y);
+  for (let i = lower.length - 1; i >= 0; i--) vertex(lower[i].x, lower[i].y);
+  endShape(CLOSE);
+}
+
+/** Eine tropfenförmige Schaumklaue: greift vom Kamm nach vorne-unten. */
+function foamClaw(px, py, ang0, len, wid, curl) {
+  const M = 11;
+  const spine = [];
+  let x = px, y = py, a = ang0;
+  for (let k = 0; k <= M; k++) {
+    const u = k / M;
+    // dick im ersten Drittel, spitz auslaufend
+    const w = wid * Math.pow(1 - u, 0.55) * (0.5 + 0.5 * Math.sin(Math.PI * Math.pow(u, 0.75)));
+    spine.push({ x: x, y: y, a: a, w: w });
+    a = ang0 + curl * Math.pow((k + 1) / M, 1.5);
+    x += Math.cos(a) * len / M;
+    y += Math.sin(a) * len / M;
+  }
+  beginShape();
+  for (let k = 0; k <= M; k++) {
+    const s = spine[k];
+    vertex(s.x - Math.sin(s.a) * s.w * 0.5, s.y + Math.cos(s.a) * s.w * 0.5);
+  }
+  for (let k = M; k >= 0; k--) {
+    const s = spine[k];
+    vertex(s.x + Math.sin(s.a) * s.w * 0.5, s.y - Math.cos(s.a) * s.w * 0.5);
+  }
+  endShape(CLOSE);
+}
+
+/** Winkeldifferenz auf (-PI, PI]. */
+function angDiff(target, a) {
+  let d = target - a;
+  while (d > Math.PI) d -= TWO_PI;
+  while (d < -Math.PI) d += TWO_PI;
+  return d;
+}
+
+/**
+ * Klauen und Spritzer entlang eines Kantenabschnitts.
+ * unit = Grundgröße, scale0/scale1 = Größenverlauf über das Fenster i0..i1.
+ */
+function foamEdge(path, i0, i1, count, scale0, scale1, sprayCount, unit, outline) {
+  for (let c = 0; c < count; c++) {
+    // über die ganze Kante verteilt, Position bewusst unregelmäßig
+    const u = constrain((c + random(-0.4, 1.4)) / count, 0, 1);
+    const i = Math.round(lerp(i0, i1, u));
+    const p = path[i];
+    if (!p) continue;
+    const t = tangentAt(path, i);
+    const n = innerNormal(path, i);
+    const nx = -n.x, ny = -n.y;                       // nach außen
+    const sc = lerp(scale0, scale1, u) * random(0.5, 1.35) * unit;
+    // Klauen greifen nach vorn-unten (wie bei Hokusai), nicht in den Himmel:
+    // Außennormale mit der Vorwärtsrichtung mischen
+    const angN = Math.atan2(ny, nx);
+    const angF = Math.atan2(0.85, 1.0);
+    const ang = angN + angDiff(angF, angN) * 0.55 + random(-0.4, 0.4);
+    const curl = angDiff(HALF_PI, ang) * random(0.7, 1.15);
+    // drei Sorten: langer Finger, kurzer Stummel, Tropfen
+    const kind = random(1);
+    let len, wid;
+    if (kind < 0.5) { len = sc * random(2.6, 4.2); wid = sc * random(0.46, 0.66); }
+    else if (kind < 0.85) { len = sc * random(1.5, 2.5); wid = sc * random(0.6, 0.9); }
+    else { len = sc * random(0.8, 1.4); wid = sc * random(0.75, 1.1); }
+    fill(PAL.foam);
+    if (outline && sc > unit * 0.4) {
+      stroke(Poster.rgba(PAL.prussian, 110));
+      strokeWeight(Math.max(0.35, sc * 0.06));
+    } else noStroke();
+    const jit = random(-1, 1) * sc * 0.9;
+    foamClaw(p.x - nx * sc * 0.45 + t.x * jit, p.y - ny * sc * 0.45 + t.y * jit,
+             ang, len, wid, curl);
+  }
+  // Spritzer: eng an die Kante gebunden
+  noStroke();
+  for (let c = 0; c < sprayCount; c++) {
+    const u = random(1);
+    const i = Math.round(lerp(i0, i1, u));
+    const p = path[i];
+    if (!p) continue;
+    const t = tangentAt(path, i);
+    const n = innerNormal(path, i);
+    const sc = lerp(scale0, scale1, u) * unit;
+    const d = Math.pow(random(1), 2.1) * sc * 4.5;
+    const off = random(-1, 1) * sc * 2.0;
+    const r = Math.pow(random(1), 2.0) * sc * 0.42 + sc * 0.07;
+    fill(Poster.rgba(PAL.foam, random(170, 255)));
+    circle(p.x - n.x * d + t.x * off, p.y - n.y * d + t.y * off, r * 2);
+  }
+}
+
+// ---------- Bildteile ----------
+
+function drawSky(W, H, horizon) {
+  Poster.gradient(0, 0, W, horizon + 30, [
+    [0.00, '#b9ad93'],
+    [0.30, '#cfc4aa'],
+    [0.62, '#dccfb7'],
+    [0.88, '#d9c3b6'],
+    [1.00, '#d4c8b0'],
+  ], 130);
+}
+
+function drawFuji(W, H, horizon, cx) {
+  const hw = W * 0.090;
+  const hgt = H * 0.125;
+  const base = horizon + 4;
+  const ctrl = [
+    { x: cx - hw * 1.40, y: base, a: 0 },
+    { x: cx - hw * 0.78, y: base - hgt * 0.33, a: 2 },
+    { x: cx - hw * 0.30, y: base - hgt * 0.78, a: 2 },
+    { x: cx - hw * 0.10, y: base - hgt * 0.98, a: 1 },
+    { x: cx + hw * 0.13, y: base - hgt * 0.96, a: 1 },
+    { x: cx + hw * 0.34, y: base - hgt * 0.75, a: 2 },
+    { x: cx + hw * 0.82, y: base - hgt * 0.30, a: 2 },
+    { x: cx + hw * 1.45, y: base, a: 0 },
+  ];
+  const edge = displace(spline(ctrl, 12), 40.5, 0.05);
+  const poly = edge.concat([{ x: cx + hw * 1.45, y: base + 8 }, { x: cx - hw * 1.40, y: base + 8 }]);
+
+  noStroke();
+  fill(lerpColor(color(PAL.mid), color(PAL.paper), 0.44));
+  polyShape(poly, true);
+
+  clipTo(poly);
+  // Schattenhang: folgt dem Grat vom Gipfel nach unten
+  noStroke();
+  fill(Poster.rgba(PAL.prussian, 30));
+  beginShape();
+  vertex(cx + hw * 0.02, base - hgt * 1.05);
+  vertex(cx + hw * 0.30, base - hgt * 0.55);
+  vertex(cx + hw * 0.75, base - hgt * 0.20);
+  vertex(cx + hw * 1.60, base + 10);
+  vertex(cx + hw * 0.10, base + 10);
+  endShape(CLOSE);
+  // Schneekappe unter gezackter Kante
+  fill(PAL.foam);
+  const snowY = base - hgt * 0.58;
+  beginShape();
+  vertex(cx - hw * 2, base - hgt * 1.4);
+  vertex(cx + hw * 2, base - hgt * 1.4);
+  for (let x = cx + hw * 2; x >= cx - hw * 2; x -= hw * 0.08) {
+    const n = Poster.fbm(x * 0.022 + 3.1, 11.7, 3);
+    vertex(x, snowY + (n - 0.5) * hgt * 0.40 + Math.abs((x - cx) / hw) * hgt * 0.10);
+  }
+  endShape(CLOSE);
+  unclip();
+}
+
+/** Wellenband: gefüllte Fläche vom Kamm bis zum unteren Bildrand. */
+function drawBand(W, H, band) {
+  const pts = [];
+  const step = W / 170;
+  for (let x = -W * 0.06; x <= W * 1.06; x += step) {
+    let v = Poster.fbm(x * band.freq + band.nz, band.nz * 0.7, 4);
+    v = Math.pow(constrain(v, 0, 1), band.sharp);
+    let y = band.base - (v - 0.42) * band.amp;
+    y -= (noise(x * band.freq * 3.1 + band.nz, 5.5) - 0.5) * band.amp * 0.22;
+    pts.push({ x: x, y: y });
+  }
+  const poly = pts.concat([
+    { x: W * 1.06, y: H * 1.06 },
+    { x: -W * 0.06, y: H * 1.06 },
+  ]);
+
+  noStroke();
+  fill(band.col);
+  polyShape(poly, true);
+
+  // Schraffur: hellere Linien parallel zum Kamm, nach unten ausdünnend
+  clipTo(poly);
+  noFill();
+  for (let j = 1; j <= band.lines; j++) {
+    const d = band.hatch * j * (1 + j * 0.18);
+    stroke(Poster.rgba(PAL.foam, 130 * Math.pow(1 - (j - 1) / band.lines, 1.1) + 20));
+    strokeWeight(band.weight * (1 - (j - 1) / (band.lines + 2)) * 0.85 + band.weight * 0.25);
+    brokenLine(offsetPath(pts, d), 0.30 + 0.085 * j, band.nz + j * 3.7, 0.016);
+  }
+  unclip();
+
+  // Schaumkante
+  noFill();
+  stroke(PAL.foam);
+  strokeWeight(band.weight * 1.6);
+  brokenLine(pts, 0.24, band.nz + 17.3, 0.013);
+  noStroke();
+
+  if (band.claws > 0) {
+    foamEdge(pts, 0, pts.length - 1, band.claws, 1.0, 1.0,
+             Math.round(band.claws * 2.2), band.unit, false);
+  }
+  return pts;
+}
+
+function drawBoat(x, y, len, tilt) {
+  push();
+  translate(x, y);
+  rotate(tilt);
+  noStroke();
+  fill(PAL.indigo);
+  beginShape();
+  vertex(-len * 0.50, -len * 0.13);
+  bezierVertex(-len * 0.30, len * 0.07, len * 0.30, len * 0.07, len * 0.50, -len * 0.15);
+  bezierVertex(len * 0.26, len * 0.00, -len * 0.26, len * 0.00, -len * 0.50, -len * 0.13);
+  endShape(CLOSE);
+  rect(-len * 0.18, -len * 0.115, len * 0.36, len * 0.055);
+  pop();
+}
+
+/** Hauptwelle: Kontrollpunkte in Bildanteilen, Anker variieren mit dem Seed. */
+function buildWave(W, H) {
+  const footX = 0.25 + random(-0.03, 0.03);
+  const cx = 0.355 + random(-0.02, 0.03);
+  const cy = 0.30 + random(-0.04, 0.03);
+  const rr = 1 + random(-0.07, 0.10);     // Reichweite des Überhangs
+  const f = (x, y, a) => ({ x: x * W, y: y * H, a: a });
+
+  // Rücken: langer, flacher Anstieg von links unten zum Kamm
+  const edge = [
+    f(-0.10, 1.04, 0),
+    f(footX - 0.215, 0.86, 6),
+    f(footX - 0.170, 0.72, 9),
+    f(footX - 0.118, 0.60, 11),
+    f(footX - 0.060, 0.49, 12),
+    f(footX - 0.005, 0.395, 11),
+    f(cx - 0.030, cy + 0.050, 13),
+    f(cx, cy, 14),
+    f(cx + 0.075 * rr, cy - 0.014, 12),
+    f(cx + 0.160 * rr, cy + 0.022, 10),
+    f(cx + 0.240 * rr, cy + 0.082, 7),
+    f(cx + 0.294 * rr, cy + 0.155, 5),
+    f(cx + 0.302 * rr, cy + 0.214, 3),
+    f(cx + 0.288 * rr, cy + 0.250, 2),   // Spitze, hakt nach unten-links
+  ];
+  // Unterseite der Lippe zurück in die Höhlung, dann Vorderflanke nach unten
+  const back = [
+    f(cx + 0.268 * rr, cy + 0.248, 3),
+    f(cx + 0.185 * rr, cy + 0.235, 4),
+    f(cx + 0.118 * rr, cy + 0.190, 3),
+    f(cx + 0.100 * rr, cy + 0.262, 3),
+    f(cx + 0.112 * rr, cy + 0.345, 3),
+    f(cx + 0.180 * rr, cy + 0.408, 3),
+    f(cx + 0.300 * rr, cy + 0.462, 3),
+    f(cx + 0.450 * rr, cy + 0.520, 2),
+    f(cx + 0.610 * rr, cy + 0.640, 0),
+    f(1.08, 1.02, 0),
+    f(1.08, 1.12, 0),
+    f(-0.10, 1.12, 0),
+  ];
+  return { edge: edge, back: back };
+}
+
+function drawWave(W, H, w) {
+  const edgePath = roughen(displace(spline(w.edge, 14), 91.3, 0.026), H * 0.009, 0.13, 51.9);
+  const backPath = displace(spline(w.back, 14), 133.7, 0.030);
+  const poly = edgePath.concat(backPath);
+  const N = edgePath.length;
+
+  noStroke();
+  fill(PAL.prussian);
+  polyShape(poly, true);
+
+  clipTo(poly);
+  // dunkler Fuß, weich überblendet
+  noStroke();
+  for (let i = 0; i < 22; i++) {
+    const t = i / 21;
+    fill(Poster.rgba(PAL.indigo, 9));
+    rect(-W * 0.1, H * (0.55 + t * 0.45), W * 1.2, H * 0.5);
+  }
+  // helle Blauzone direkt unter dem Schaum
+  noFill();
+  stroke(Poster.rgba(PAL.mid, 240));
+  strokeWeight(H * 0.033);
+  offsetRuns(edgePath, H * 0.026).forEach(r => polyShape(r, false));
+  stroke(Poster.rgba(PAL.mid, 105));
+  strokeWeight(H * 0.022);
+  offsetRuns(edgePath, H * 0.056).forEach(r => polyShape(r, false));
+
+  // Schraffur parallel zum Kamm; nur im Körper, nicht in der dünnen Lippe
+  const body = edgePath.slice(0, Math.round(N * 0.66));
+  const lines = 7;
+  for (let j = 1; j <= lines; j++) {
+    const d = H * (0.075 + j * 0.034);
+    stroke(Poster.rgba(PAL.foam, 140 * Math.pow(1 - (j - 1) / lines, 1.15) + 16));
+    strokeWeight(H * 0.0038 * (1 - (j - 1) / (lines + 2)) + H * 0.0012);
+    offsetRuns(body, d).forEach(r => brokenLine(r, 0.28 + 0.05 * j, 200 + j * 5.1, 0.013));
+  }
+  // Tiefe Züge im Rücken, damit die große Fläche nicht leer wirkt
+  const backSlope = edgePath.slice(0, Math.round(N * 0.46));
+  for (let j = 0; j < 3; j++) {
+    stroke(Poster.rgba(PAL.foam, 60 - j * 12));
+    strokeWeight(H * 0.0022);
+    offsetRuns(backSlope, H * (0.34 + j * 0.075))
+      .forEach(r => brokenLine(r, 0.34, 501.3 + j * 6.7, 0.012));
+  }
+  // Schraffur entlang der Vorderflanke, folgt der unteren Kontur
+  const face = backPath.slice(Math.round(backPath.length * 0.40),
+                              Math.round(backPath.length * 0.80));
+  for (let j = 1; j <= 3; j++) {
+    stroke(Poster.rgba(PAL.foam, 62 - j * 14));
+    strokeWeight(H * 0.0018);
+    offsetRuns(face, H * (0.018 + j * 0.034))
+      .forEach(r => brokenLine(r, 0.42, 320 + j * 8.3, 0.016));
+  }
+  unclip();
+
+  // Schaumband entlang Kamm und Überhangkante
+  const i0 = Math.round(N * 0.40);
+  const i1 = N - 4;
+  noStroke();
+  fill(PAL.foam);
+  foamRibbon(edgePath, i0, i1, H * 0.034, H * 0.017, 61.7);
+  stroke(Poster.rgba(PAL.prussian, 55));
+  strokeWeight(H * 0.0016);
+  noFill();
+  polyShape(offsetPath(edgePath, H * 0.014).slice(i0, i1), false);
+
+  // Klauen: groß am Kamm, kleiner zur Lippenspitze
+  const claws = Math.round(random(24, 38));
+  foamEdge(edgePath, i0, i1, claws, 1.0, 0.62, Math.round(claws * 2.6), H * 0.026, true);
+  foamEdge(edgePath, Math.round(N * 0.44), Math.round(N * 0.62), 6, 1.3, 0.95,
+           12, H * 0.026, true);
+  // Büschel an der Lippenspitze
+  foamEdge(edgePath, Math.round(N * 0.90), N - 2, 7, 0.75, 0.45, 20, H * 0.026, true);
+
+  // Schaum dort, wo die Vorderflanke ins Wasser läuft
+  noFill();
+  stroke(Poster.rgba(PAL.foam, 210));
+  strokeWeight(H * 0.0034);
+  brokenLine(face, 0.34, 77.7, 0.016);
+  noStroke();
+  foamEdge(face, Math.round(face.length * 0.10), face.length - 4,
+           9, 0.8, 0.45, 22, H * 0.016, false);
+  return edgePath;
+}
+
+// W, H sind logische Maße (lange Seite 1200). Alles wird per scale() skaliert,
+// strokeWeight und Größen daher in logischen Einheiten angeben.
+function generate(W, H) {
+  background(PAL.paper);
+  const horizon = H * 0.40;
+
+  drawSky(W, H, horizon);
+  Poster.paperFibers(W, H, { alpha: 9, cell: 5, scale: 0.06 });
+
+  // Berg nahe der rechten Drittellinie, Position nur in kleinem Fenster
+  drawFuji(W, H, horizon, W * (0.665 + random(-0.03, 0.045)));
+
+  // Wellenbänder in Perspektive: hinten flach und hell, vorne hoch und dunkel
+  const N = Math.round(random(4, 6.4));
+  const kBoat = Math.max(1, Math.round((N - 1) * 0.62));
+  const light = lerpColor(color(PAL.mid), color(PAL.paper), 0.32);
+  for (let k = 0; k < N; k++) {
+    const t = N === 1 ? 1 : k / (N - 1);
+    const pts = drawBand(W, H, {
+      base: lerp(horizon + H * 0.012, H * 0.86, Math.pow(t, 1.75)),
+      amp: lerp(H * 0.012, H * 0.10, Math.pow(t, 1.5)),
+      freq: lerp(0.020, 0.0055, t),
+      sharp: lerp(1.0, 1.6, t),
+      col: lerpColor(light, color(PAL.prussian), Math.pow(t, 0.85)),
+      hatch: lerp(H * 0.010, H * 0.026, t),
+      lines: Math.round(lerp(2, 5, t)),
+      weight: lerp(H * 0.0016, H * 0.0038, t),
+      claws: t < 0.35 ? 0 : Math.round(lerp(0, 11, t)),
+      unit: lerp(H * 0.005, H * 0.016, t),
+      nz: 10 + k * 27.3,
+    });
+    // Boot in einer Mulde im Mittelgrund rechts
+    if (k === kBoat) {
+      const bx = W * (0.815 + random(-0.035, 0.045));
+      const i = constrain(Math.round((bx + W * 0.06) / (W * 1.12) * (pts.length - 1)),
+                          0, pts.length - 1);
+      drawBoat(bx, pts[i].y + H * 0.016, W * 0.064, random(-0.14, 0.07));
+    }
+  }
+
+  drawWave(W, H, buildWave(W, H));
+
+  Poster.grain(W, H, { alpha: 13, density: 0.35 });
+}
+  </script>
+</body>
+</html>

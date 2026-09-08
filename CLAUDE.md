@@ -8,25 +8,39 @@ Generative art project mit Naturbezug. Die Sketches zeigen Naturszenen (Wälder,
 
 ## Running
 
-Open any HTML file directly in a browser. For screenshot automation:
+Open any HTML file directly in a browser, or serve the folder and open `gallery.html`:
 
 ```bash
 python3 -m http.server 3002
-node screenshot.mjs
+./shot.sh <name> <seed> shots/<name>-<seed>.png [portrait|landscape]   # Screenshot via Chrome headless
+./_console.sh <name> <seed>                                             # JS-Konsolenfehler (leer = gut)
 ```
 
-There are no tests or linters configured.
+There are no tests or linters configured. Visual verification = screenshot ansehen.
 
 ## Sketches
 
-- `index.html` — Main sketch: Alpine PCB landscape with fractal trees (Da Vinci branch rule)
+**Poster-Serie (2026-09, wandtauglich, Fundament `poster.js` + `poster.css`)**
+- `mondsee.html` — Solitärbaum am Ufer, Mond, Spiegelung (3:4)
+- `alpengluehen.html` — gestaffelte Bergkämme, helles Papier (3:4)
+- `nebelwald.html` — Fichten im Nebel, monochrom (3:4)
+- `grosse-welle.html` — Holzschnitt-Welle (3:2)
+- `topo-alpen.html` — Höhenlinien Gold auf Tiefgrün, PCB-Akzente (3:4)
+- `gallery.html` — Übersicht aller Motive
+- Gestaltungsregeln: `ART-DIRECTION.md`
+
+**Alte Sketches (2026-02, Fundament `shared.js`)**
+- `index.html` — Alpine PCB landscape with fractal trees (Da Vinci branch rule)
 - `forest-circuit.html` — Mystical needle forest with god rays, fireflies, PCB styling
 - `alpine-wireframe.html` — Night-time alpine scene with milky way and wireframe mountains
 - `wave-traces.html` — Hokusai-inspired ocean waves with spray and foam
+- `enchanted-pond.html` — Twilight pond with willow, koi, fireflies
 
 ## Architecture
 
-**Mostly single-file sketches**: Each HTML file is self-contained for layout and sketch logic, plus a shared `shared.js` utility used across sketches for common UI helpers, grain, gradients, stars, and hi-res export.
+**Mostly single-file sketches**: Each HTML file is self-contained for layout and sketch logic. Old sketches share `shared.js`; the poster series shares `poster.js`.
+
+**Poster pattern (`poster.js`)**: The sketch draws in a fixed logical coordinate system (long side 1200 units) inside `generate(W, H)`. `Poster.init` fits the canvas to the window and wraps the call in `scale(s)`; hi-res export re-renders at 4800 px long side the same way. Never multiply by a scale factor in poster sketches, never do per-pixel work. Seed lives in the URL (`?seed=`), `?ui=0` hides the control bar (used for screenshots).
 
 **Key patterns used across all sketches**:
 
