@@ -1,7 +1,7 @@
 # Art-Direction: Poster-Serie (Stand 08.09.2026)
 
-Ziel: Generative Bilder, die gerahmt an der Wand funktionieren. Fünf Motive,
-jedes ein Gegenstück zu einem alten Sketch (Vorher/Nachher).
+Ziel: Generative Bilder, die gerahmt an der Wand funktionieren. Acht Motive; die ersten fünf
+sind je ein Gegenstück zu einem alten Sketch (Vorher/Nachher), drei kamen am 08.09.2026 dazu.
 
 ## Was aus der Historie zählt
 - Motive: Alpen mit Bergsee, Nadelwald im Nebel, Hokusai-Welle, Dämmerung am
