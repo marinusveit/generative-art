@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dünengold | Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Dünengold</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// Weiche Dünenkämme und Windrippen in Ocker und Terrakotta.
+const PAL = {
+  paper: '#f1e6d0', haze: '#dec7a1', sand: '#c49a67', clay: '#a2694b', ink: '#694d42',
+};
+
+function setup() {
+  Poster.init({ name: 'duenengold', aspect: 3 / 4, generate });
+}
+
+function duneHeight(x, W, baseline, rise, center, offset) {
+  const u = x / W;
+  return baseline - rise * Math.exp(-Math.pow((u - center) / 0.55, 2))
+    + (Poster.fbm(u * 3, offset, 3) - 0.5) * 40;
+}
+
+function generate(W, H) {
+  background(PAL.paper);
+  noStroke();
+  fill(PAL.haze);
+  circle(W * random(0.64, 0.70), H * random(0.24, 0.28), 136);
+  const colors = [PAL.haze, PAL.sand, PAL.clay, PAL.ink];
+  const drift = random(-0.05, 0.05);
+  for (let layer = 0; layer < 4; layer++) {
+    const baseline = H * (0.56 + layer * 0.16);
+    const rise = H * (0.12 + layer * 0.025);
+    const center = (layer % 2 ? 0.85 : 0.12) + drift;
+    const offset = 31 + layer * 8;
+    const crest = x => duneHeight(x, W, baseline, rise, center, offset);
+    fill(colors[layer]);
+    noStroke();
+    beginShape();
+    vertex(0, H);
+    for (let x = 0; x <= W; x += 4) vertex(x, crest(x));
+    vertex(W, H);
+    endShape(CLOSE);
+
+    // Linien verdichten sich am Kamm und öffnen sich zum Betrachter.
+    const ctx = drawingContext;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 4) ctx.lineTo(x, crest(x));
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.clip();
+    noFill();
+    for (let row = 0; row < 43; row++) {
+      const depth = Math.pow(row / 42, 1.6) * H * 0.43;
+      stroke(Poster.rgba(PAL.paper, layer === 3 ? 52 : 66));
+      strokeWeight(row % 7 === 0 ? 1.15 : 0.65);
+      beginShape();
+      for (let x = 0; x <= W; x += 5) {
+        const fan = 0.48 + 0.7 * Math.abs(x / W - center);
+        const waviness = (noise(x * 0.008, row * 0.09 + offset) - 0.5) * (3 + row * 0.28);
+        vertex(x, crest(x) + 5 + depth * fan + waviness);
+      }
+      endShape();
+    }
+    ctx.restore();
+    noFill();
+    stroke(Poster.rgba(PAL.paper, 175));
+    strokeWeight(1.8);
+    beginShape();
+    for (let x = 0; x <= W; x += 4) vertex(x, crest(x) + 1);
+    endShape();
+  }
+  Poster.paperFibers(W, H, { alpha: 7, cell: 6 });
+  Poster.grain(W, H, { alpha: 19 });
+}
+  </script>
+</body>
+</html>

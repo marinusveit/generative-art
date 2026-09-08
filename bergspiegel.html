@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bergspiegel | Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Bergspiegel</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// Bergkessel und Spiegelung in Petrol auf warmem Papier.
+const PAL = {
+  paper: '#efe9d9', mist: '#becbc3', stone: '#71928d', ink: '#234d52', sun: '#ca9861',
+};
+
+function setup() {
+  Poster.init({ name: 'bergspiegel', aspect: 3 / 4, generate });
+}
+
+function ridge(W, baseline, peak, offset) {
+  const points = [];
+  for (let x = -8; x <= W + 8; x += 4) {
+    const u = x / W;
+    const summit = Math.exp(-Math.pow((u - peak) / 0.19, 2));
+    const shoulder = Math.exp(-Math.pow((u - peak - 0.32) / 0.16, 2));
+    const rough = (Poster.fbm(u * 12, offset, 4) - 0.5) * 105;
+    points.push([x, baseline - summit * 255 - shoulder * 125 + rough]);
+  }
+  return points;
+}
+
+function silhouette(points, bottom, tint) {
+  noStroke();
+  fill(tint);
+  beginShape();
+  vertex(points[0][0], bottom);
+  for (const [x, y] of points) vertex(x, y);
+  vertex(points[points.length - 1][0], bottom);
+  endShape(CLOSE);
+}
+
+function generate(W, H) {
+  background(PAL.paper);
+  const horizon = H * 0.55;
+  const sunX = W * random(0.60, 0.69);
+  noStroke();
+  fill(PAL.sun);
+  circle(sunX, H * random(0.23, 0.26), 122);
+
+  const layers = [];
+  for (let i = 0; i < 3; i++) {
+    const points = ridge(W, horizon + i * 30 - 18, random(0.26, 0.39) + i * 0.05, 20 + i * 12);
+    const tint = [PAL.mist, PAL.stone, PAL.ink][i];
+    layers.push({ points, tint });
+    silhouette(points, horizon, tint);
+    // Die beleuchtete Flanke bleibt eine schmale gebrochene Kontur.
+    noFill();
+    stroke(Poster.rgba(PAL.paper, 95 - i * 20));
+    strokeWeight(1.2);
+    beginShape();
+    for (const [x, y] of points) vertex(x, y + 5);
+    endShape();
+  }
+
+  noStroke();
+  fill(PAL.mist);
+  rect(0, horizon, W, H - horizon);
+  push();
+  translate(0, horizon * 2);
+  scale(1, -1);
+  for (const layer of layers) {
+    silhouette(layer.points, horizon, lerpColor(color(layer.tint), color(PAL.mist), 0.26));
+  }
+  pop();
+
+  // Helle Wasserlinien lösen die gespiegelten Silhouetten auf.
+  for (let i = 0; i < 850; i++) {
+    const y = random(horizon + 5, H);
+    const depth = (y - horizon) / (H - horizon);
+    const x = random(W);
+    stroke(Poster.rgba(PAL.paper, random(8, 44)));
+    strokeWeight(random(0.6, 1.6));
+    line(x, y, x + random(5, 25) * (0.4 + depth * 2.8), y);
+  }
+  stroke(Poster.rgba(PAL.paper, 160));
+  strokeWeight(2);
+  line(0, horizon + 1, W, horizon + 1);
+
+  // Ein schmaler Ufersaum verankert das offene Wasser im Vordergrund.
+  noStroke();
+  fill(PAL.ink);
+  beginShape();
+  vertex(0, H);
+  for (let x = 0; x <= W; x += 6) {
+    const y = H * 0.94 + 43 * noise(x * 0.004, 88) + x * 0.05;
+    vertex(x, y);
+  }
+  vertex(W, H);
+  endShape(CLOSE);
+  for (let i = 0; i < 22; i++) {
+    const x = random(0, W * 0.24), y = H * 0.975;
+    stroke(Poster.rgba(PAL.ink, 210));
+    strokeWeight(random(0.7, 1.8));
+    noFill();
+    const lean = random(-18, 5), height = random(22, 65);
+    bezier(x, y, x, y - height * 0.4, x + lean, y - height * 0.8, x + lean, y - height);
+  }
+  Poster.paperFibers(W, H, { alpha: 6, cell: 6 });
+  Poster.grain(W, H, { alpha: 17 });
+}
+  </script>
+</body>
+</html>

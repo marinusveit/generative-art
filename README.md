@@ -17,6 +17,9 @@ Direkt per Datei öffnen geht ebenfalls (`xdg-open mondsee.html`).
 
 | Datei | Motiv | Format |
 |---|---|---|
+| `bergspiegel.html` | Bergkessel in Petrol mit Spiegelung und goldener Sonne | 3:4 |
+| `goldene-birken.html` | Helle Birken und goldenes Laub um eine neblige Lichtung | 3:4 |
+| `duenengold.html` | Dünen in Ocker und Terrakotta mit feinen Windlinien | 3:4 |
 | `mondsee.html` | Kahler Solitärbaum am Ufer, Mond, Mondstraße | 3:4 |
 | `alpengluehen.html` | Gestaffelte Bergkämme im Morgenlicht auf hellem Papier | 3:4 |
 | `nebelwald.html` | Fichten in Tiefenebenen, Nebel, fast monochrom | 3:4 |

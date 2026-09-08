@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Goldene Birken | Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Goldene Birken</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// Lichte Birkenstämme, goldene Blätter und ein offener Nebelraum.
+const PAL = {
+  paper: '#eeeadd', mist: '#c4c6b4', bark: '#f9f3e3', ink: '#444c42', gold: '#b18a38',
+};
+
+function setup() {
+  Poster.init({ name: 'goldene-birken', aspect: 3 / 4, generate });
+}
+
+function tree(x, bottom, height, width, lean, depth) {
+  const tint = lerpColor(color(PAL.mist), color(PAL.ink), depth);
+  const trunkX = t => x + lean * t + (noise(t * 2, x * 0.03) - 0.5) * width * t;
+  noStroke();
+  fill(lerpColor(color(PAL.mist), color(PAL.bark), depth));
+  beginShape();
+  for (let j = 0; j <= 30; j++) {
+    const t = j / 30;
+    vertex(trunkX(t) - width * (1 - t * 0.78) * 0.5, bottom - height * t);
+  }
+  for (let j = 30; j >= 0; j--) {
+    const t = j / 30;
+    vertex(trunkX(t) + width * (1 - t * 0.78) * 0.5, bottom - height * t);
+  }
+  endShape(CLOSE);
+  // Kurze asymmetrische Rindenrisse folgen der Verjüngung des Stamms.
+  for (let j = 0; j < height / 15; j++) {
+    const t = random(0.02, 0.98), y = bottom - height * t;
+    const w = width * (1 - t * 0.78), side = random() < 0.5 ? -1 : 1;
+    const edge = trunkX(t) + side * w * 0.48;
+    fill(tint);
+    beginShape();
+    vertex(edge, y);
+    vertex(edge - side * w * random(0.2, 0.72), y + random(-2, 2));
+    vertex(edge - side * w * random(0.15, 0.55), y + random(2, 5));
+    vertex(edge, y + random(2, 6));
+    endShape(CLOSE);
+  }
+  for (let j = 0; j < 7; j++) {
+    const t = 0.38 + j * 0.075;
+    const startX = trunkX(t), startY = bottom - height * t;
+    const side = j % 2 ? -1 : 1;
+    const reach = height * random(0.08, 0.17) * (1 - t * 0.45);
+    const endX = startX + side * reach, endY = startY - reach * random(0.5, 1.15);
+    noFill();
+    stroke(tint);
+    strokeWeight(Math.max(0.6, width * 0.055 * (1 - t)));
+    bezier(startX, startY, startX + side * reach * 0.45, startY - reach * 0.15,
+      endX - side * reach * 0.2, endY + reach * 0.4, endX, endY);
+    if (depth < 0.4) continue;
+    // Blattgruppen an den Zweigenden lassen zwischen den Stämmen Luft.
+    noStroke();
+    for (let k = 0; k < 27; k++) {
+      const lx = endX + randomGaussian(0, reach * 0.25);
+      const ly = endY + randomGaussian(0, reach * 0.22);
+      fill(lerpColor(color(PAL.gold), color(PAL.paper), random(0, 0.48)));
+      push();
+      translate(lx, ly);
+      rotate(random(-1.2, 1.2));
+      const size = random(3, 9) * (0.6 + depth * 0.4);
+      ellipse(0, 0, size, size * 1.7);
+      pop();
+    }
+  }
+}
+
+function generate(W, H) {
+  background(PAL.paper);
+  Poster.gradient(0, 0, W, H, [[0, PAL.paper], [0.58, PAL.mist], [1, PAL.paper]]);
+  for (let i = 0; i < 15; i++) {
+    tree((i + random(-0.25, 0.25)) * W / 14, H * 0.76,
+      random(H * 0.50, H * 0.79), random(5, 10), random(-18, 18), 0.18);
+  }
+  // Die Nebelschicht trennt die fernen Stämme von den vorderen Gruppen.
+  for (let i = 0; i < 110; i++) {
+    const t = i / 109;
+    noStroke();
+    fill(Poster.rgba(PAL.paper, 205 * Math.exp(-Math.pow((t - 0.65) / 0.35, 2))));
+    rect(0, H * (0.35 + t * 0.65), W, H * 0.006 + 1);
+  }
+  const positions = [0.08, 0.22, 0.34, 0.72, 0.85, 0.96];
+  for (let i = 0; i < positions.length; i++) {
+    const x = W * (positions[i] + random(-0.012, 0.012));
+    const bottom = H * random(0.90, 1.03);
+    tree(x, bottom, H * random(0.82, 1.02), random(18, 31), random(-34, 34), 0.9);
+  }
+  noStroke();
+  for (let i = 0; i < 260; i++) {
+    const x = random(W), y = random(H * 0.88, H);
+    if (x > W * 0.40 && x < W * 0.64 && random() < 0.88) continue;
+    fill(Poster.rgba(PAL.gold, random(45, 140)));
+    ellipse(x, y, random(2, 7), random(1, 3));
+  }
+  Poster.paperFibers(W, H, { alpha: 7, cell: 6 });
+  Poster.grain(W, H, { alpha: 18 });
+}
+  </script>
+</body>
+</html>
