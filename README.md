@@ -17,6 +17,9 @@ Direkt per Datei öffnen geht ebenfalls (`xdg-open mondsee.html`).
 
 | Datei | Motiv | Format |
 |---|---|---|
+| `schilfufer.html` | Kahle Schilfhalme auf weiter Eisfläche, Winterdunst, ein Rest Rostrot | 3:2 |
+| `sternenwirbel.html` | Sternspuren um den Polarstern über zwei Bergketten | 3:4 |
+| `bluehwiese.html` | Frühlingswiese mit Blütenschwaden und einem blühenden Obstbaum | 3:4 |
 | `bergspiegel.html` | Bergkessel in Petrol mit Spiegelung und goldener Sonne | 3:4 |
 | `goldene-birken.html` | Helle Birken und goldenes Laub um eine neblige Lichtung | 3:4 |
 | `duenengold.html` | Dünen in Ocker und Terrakotta mit feinen Windlinien | 3:4 |

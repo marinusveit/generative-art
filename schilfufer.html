@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Schilfufer | Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Schilfufer</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Schilfufer – kahle Schilfhalme über einer Eisfläche im Winterdunst
+// ============================================================
+
+const PAL = {
+  paper: '#f1eee6',   // Eis- und Schneefläche, helles Papier
+  sky:   '#dbdad4',   // blasser Winterhimmel, Dunst
+  sepia: '#6e6455',   // mittlere Tiefenebene
+  ink:   '#33302a',   // vordere Halme, dunkelste Werte
+  rust:  '#9d5236',   // gedecktes Rostrot der Samenstände
+};
+
+const HORIZON = 0.64;   // Anteil der Bildhöhe bis zur Eiskante
+
+function setup() {
+  Poster.init({ name: 'schilfufer', aspect: 3 / 2, generate });
+}
+
+// Tiefenfarbe: hinten im Dunst, vorne im Ton der Tinte.
+function depthColor(d) {
+  const far = lerpColor(color(PAL.sky), color(PAL.sepia), 0.18);
+  // Die hinteren Ebenen bleiben betont blass, erst vorn wird es dunkel.
+  return lerpColor(far, color(PAL.ink), Math.pow(constrain(d, 0, 1), 1.35));
+}
+
+// ---------- Ebenen ----------
+
+function drawSky(W, H) {
+  const yh = H * HORIZON;
+  const skyH = yh + 8;
+  Poster.gradient(0, 0, W, skyH, [
+    [0.00, '#cdcdc7'],
+    [0.35, '#d8d7d0'],
+    [0.72, '#e4e1d9'],
+    [1.00, '#efece3'],
+  ], 220);
+
+  // Dunst, der nach unten dichter wird. Deckkraft und Rauschen hängen stetig
+  // von t ab, damit keine Kante entsteht.
+  noStroke();
+  const steps = 200;
+  const band = skyH / steps;
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps;
+    const a = 22 * Math.pow(t, 2.3) * (0.72 + Poster.fbm(t * 1.1 + 0.4, 6.2, 2) * 0.56);
+    fill(Poster.rgba('#ffffff', a));
+    rect(0, t * skyH, W, band + 1);
+  }
+}
+
+/**
+ * Fernes Ufer: keine gefüllte Fläche, sondern viele waagerechte Striche
+ * zwischen Konturlinie und Wasserlinie. Die Deckkraft läuft oben und unten
+ * gegen null, entlang des Ufers moduliert Rauschen die Dichte.
+ */
+function drawFarShore(W, H) {
+  const yh = H * HORIZON;
+  const base = yh + 2;                       // Wasserlinie
+  const tone = lerpColor(color(PAL.sky), color(PAL.sepia), 0.32);
+  const tr = red(tone), tg = green(tone), tb = blue(tone);
+  const M = 24, stepX = 8;
+  const cols = Math.floor(W / stepX) + 1;
+
+  // Kontur und Dichte einmal vorab, damit alle Striche derselben Wellung folgen
+  const top = new Array(cols), dens = new Array(cols);
+  for (let c = 0; c < cols; c++) {
+    const u = (c * stepX) / W;
+    top[c] = base - (9 + Poster.fbm(u * 1.5 + 3.1, 5.7, 4) * 27);
+    const edge = 0.55 + 0.45 * Math.min(1, Math.min(u, 1 - u) / 0.12);
+    dens[c] = (0.30 + Poster.fbm(u * 2.4 + 11.3, 1.7, 3) * 1.10) * edge;
+  }
+
+  strokeCap(SQUARE);
+  for (let j = 0; j <= M; j++) {
+    const v = j / M;
+    // Profil quer durch den Streifen: oben und unten weich auslaufend
+    const prof = Math.pow(v, 0.55) * Math.pow(1 - v, 0.85) * 2.4;
+    if (prof <= 0.01) continue;
+    for (let c = 0; c < cols - 1; c++) {
+      const a = 62 * prof * (dens[c] + dens[c + 1]) * 0.5;
+      if (a < 0.5) continue;
+      const h = base - (top[c] + top[c + 1]) * 0.5;
+      stroke(tr, tg, tb, a);
+      strokeWeight(Math.max(1.0, (h / M) * 2.4));
+      line(c * stepX, lerp(top[c], base, v), (c + 1) * stepX, lerp(top[c + 1], base, v));
+    }
+  }
+  noStroke();
+}
+
+/** Horizontdunst: legt sich über Eiskante und Ufer und löst beide Kanten auf. */
+function drawHorizonHaze(W, H) {
+  const yh = H * HORIZON;
+  const top = yh - 30, bot = yh + 40;
+  const steps = 90;
+  noStroke();
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps;
+    const d = Math.abs(t - 0.34) / 0.66;          // 0 in der Mitte, 1 an den Rändern
+    const a = 34 * Math.pow(Math.max(0, 1 - d), 1.6);
+    fill(Poster.rgba('#f0eee7', a));
+    rect(0, top + t * (bot - top), W, (bot - top) / steps + 1);
+  }
+}
+
+function drawIce(W, H) {
+  const yh = H * HORIZON;
+  noStroke();
+  fill(PAL.paper);
+  rect(0, yh, W, H - yh);
+
+  // Die ferne Eisfläche liegt im Dunst und wird zum Betrachter hin klarer.
+  const fade = (H - yh) * 0.38;
+  for (let i = 0; i < 90; i++) {
+    const t = i / 90;
+    fill(Poster.rgba('#dbdad4', 52 * (1 - t) * (1 - t)));
+    rect(0, yh + t * fade, W, fade / 90 + 1);
+  }
+
+  // Risse und Schneeverwehungen: flache Linien, nach hinten gestaucht
+  strokeCap(ROUND);
+  noFill();
+  for (let i = 0; i < 46; i++) {
+    const t = Math.pow(random(), 2.0);          // dicht am Horizont, offen vorn
+    const y = yh + 6 + t * (H - yh) * 0.98;
+    const len = W * (0.10 + t * 0.42) * random(0.6, 1.4);
+    const x0 = random(-W * 0.05, W * 0.98) - len * 0.2;
+    const amp = 2 + t * 7;
+    const off = i * 4.7;
+    stroke(Poster.rgba(PAL.sepia, 12 + t * 26));
+    strokeWeight(0.6 + t * 1.4);
+    beginShape();
+    for (let u = 0; u <= 1.0001; u += 0.1) {
+      vertex(x0 + u * len, y + (Poster.fbm(u * 1.6 + off, 8.4, 2) - 0.5) * amp);
+    }
+    endShape();
+  }
+  noStroke();
+}
+
+// ---------- Schilf ----------
+
+/**
+ * Ein Halm: Polylinie aus Rauschen, nach oben dünner werdend,
+ * optional mit länglichem Samenstand an der Spitze.
+ */
+function drawStalk(o) {
+  const n = 18;
+  const segLen = o.len / n;
+  let x = o.x, y = o.y;
+  let ang = -HALF_PI + o.lean;
+  const col = depthColor(o.depth);
+  strokeCap(ROUND);
+  noFill();
+  for (let i = 0; i < n; i++) {
+    const t = i / n;
+    // Krümmung aus Rauschen, zur Spitze hin stärker
+    const curl = (Poster.fbm(o.off + t * 1.7, 4.2, 3) - 0.5) * o.bend + o.drift * 0.016;
+    ang += curl * (0.25 + t * 1.9);
+    // Halme bleiben erkennbar aufrecht, sie legen sich nicht flach
+    ang = constrain(ang, -HALF_PI - 0.55, -HALF_PI + 0.55);
+    const nx = x + Math.cos(ang) * segLen;
+    const ny = y + Math.sin(ang) * segLen;
+    stroke(col);
+    strokeWeight(Math.max(0.35, o.weight * (1 - 0.72 * t)));
+    line(x, y, nx, ny);
+    x = nx; y = ny;
+  }
+
+  if (!o.head) return;
+  const hl = constrain(o.len * 0.15, 18, 48);
+  const hw = o.weight * 1.7 + 0.9;
+  const hc = o.rust
+    ? lerpColor(color(PAL.sky), lerpColor(color(PAL.rust), color(PAL.sepia), 0.22), 0.28 + 0.72 * o.depth)
+    : lerpColor(depthColor(o.depth), color(PAL.sepia), 0.30 * o.depth);
+  push();
+  translate(x, y);
+  rotate(ang);
+  noStroke();
+  fill(hc);
+  // Schlanke Spindel aus drei Segmenten, unten am dicksten
+  ellipse(hl * 0.26, 0, hl * 0.60, hw);
+  ellipse(hl * 0.56, 0, hl * 0.46, hw * 0.80);
+  ellipse(hl * 0.82, 0, hl * 0.36, hw * 0.48);
+  // Feine Grannenspitze
+  stroke(hc);
+  strokeWeight(Math.max(0.3, o.weight * 0.4));
+  line(hl * 0.95, 0, hl * 1.30, 0);
+  pop();
+  noStroke();
+}
+
+/** Büschel: Halme auf einem Stück Ufer, zur Mitte hin dichter. */
+function drawTuft(W, H, cfg) {
+  const yh = H * HORIZON;
+  for (let i = 0; i < cfg.count; i++) {
+    // Wurzeln liegen zur Mitte hin dichter, nicht auf einem Punkt
+    const u = Math.pow(random(), 1.5) * (random() < 0.5 ? -1 : 1) * 0.5;
+    const depth = constrain(cfg.depth + random(-0.18, 0.10), 0.05, 1);
+    // Halme weiter außen stehen etwas weiter hinten, die Basislinie wellt sich
+    const baseY = lerp(yh + 12, H * 0.98, depth) - Math.abs(u) * cfg.spread * 0.16
+      + random(-10, 6);
+    drawStalk({
+      x: cfg.x + u * cfg.spread,
+      y: baseY,
+      len: cfg.len * random(0.58, 1.06),
+      lean: u * cfg.fan * 2 + random(-0.09, 0.09),
+      bend: cfg.bend * random(0.7, 1.35),
+      drift: random(-1, 1),
+      depth: depth,
+      weight: cfg.weight * (0.7 + depth * 0.6),
+      off: random(1000),
+      head: random() < cfg.headRate,
+      rust: random() < cfg.rustRate,
+    });
+  }
+}
+
+function drawReeds(W, H) {
+  const yh = H * HORIZON;
+
+  // Weicher Schatten des Hauptbüschels auf dem Eis, in Lagen ausgeblendet
+  const mainX = W * random(0.27, 0.33);          // Blickfang nur im Fenster
+  noStroke();
+  for (let i = 18; i >= 1; i--) {
+    const t = i / 18;
+    fill(Poster.rgba(PAL.sepia, 2.2 * (1 - t)));
+    ellipse(mainX + 70, H * 0.945, W * 0.46 * t, H * 0.075 * t);
+  }
+
+  // Hintere, blasse Halme als Andeutung entlang der Eiskante
+  for (let i = 0; i < 16; i++) {
+    const x = random(W * 0.08, W * 0.90);
+    const depth = random(0.03, 0.12);
+    drawStalk({
+      x: x, y: yh + random(6, 24),
+      len: random(60, 130),
+      lean: random(-0.16, 0.16), bend: 0.30, drift: random(-1, 1),
+      depth: depth, weight: 0.9,
+      off: random(1000), head: random() < 0.55, rust: false,
+    });
+  }
+
+  // Zwei bis drei kleinere Büschel, nach rechts hin lichter
+  const spots = [
+    { x: 0.46, depth: 0.40, count: 11, len: 300, spread: 90, weight: 1.5, rust: 0.10 },
+    { x: 0.63, depth: 0.24, count: 8,  len: 240, spread: 72, weight: 1.3, rust: 0.05 },
+    { x: 0.80, depth: 0.12, count: 5,  len: 190, spread: 58, weight: 1.1, rust: 0.00 },
+  ];
+  for (const sp of spots) {
+    if (sp.x > 0.75 && random() < 0.45) continue;  // das letzte Büschel darf fehlen
+    drawTuft(W, H, {
+      x: W * (sp.x + random(-0.025, 0.025)),
+      depth: sp.depth,
+      count: sp.count,
+      len: sp.len * random(0.88, 1.12),
+      spread: sp.spread,
+      fan: 0.30,
+      bend: 0.34,
+      weight: sp.weight,
+      headRate: 0.62,
+      rustRate: sp.rust,
+    });
+  }
+
+  // Einzelhalme, die nach rechts ausdünnen
+  for (let i = 0; i < 12; i++) {
+    const u = i / 11;
+    const x = W * (0.36 + u * 0.58) + random(-24, 24);
+    if (random() > 1.0 - u * 0.75) continue;       // rechts fallen mehr weg
+    const depth = random(0.10, 0.42) * (1 - u * 0.5);
+    drawStalk({
+      x: x, y: lerp(yh + 16, H * 0.97, depth),
+      len: random(150, 280) * (1.05 - u * 0.35),
+      lean: random(-0.22, 0.22), bend: 0.36, drift: random(-1, 1),
+      depth: depth, weight: 1.0 + depth * 1.1,
+      off: random(1000), head: random() < 0.6, rust: random() < 0.08,
+    });
+  }
+
+  // Hauptbüschel als Blickfang: dicht, dunkel, im linken Drittel
+  drawTuft(W, H, {
+    x: mainX,
+    depth: 0.84,
+    count: 26,
+    len: 430 * random(0.94, 1.08),
+    spread: 170,
+    fan: 0.16,
+    bend: 0.32,
+    weight: 2.2,
+    headRate: 0.70,
+    rustRate: 0.24,
+  });
+  // Zweite, etwas versetzte Lage davor für Dichte
+  drawTuft(W, H, {
+    x: mainX + random(46, 78),
+    depth: 0.97,
+    count: 14,
+    len: 360 * random(0.9, 1.1),
+    spread: 120,
+    fan: 0.14,
+    bend: 0.30,
+    weight: 2.5,
+    headRate: 0.62,
+    rustRate: 0.20,
+  });
+}
+
+// ---------- Bild ----------
+
+function generate(W, H) {
+  background(PAL.paper);
+  drawSky(W, H);
+  drawIce(W, H);
+  drawFarShore(W, H);      // liegt über der Eiskante, damit unten nichts abschneidet
+  drawHorizonHaze(W, H);
+  drawReeds(W, H);
+
+  Poster.paperFibers(W, H, { alpha: 8, cell: 4, scale: 0.05 });
+  Poster.vignette(W, H, { strength: 26, color: '#3a352c' });
+  Poster.grain(W, H, { alpha: 13, coverage: 0.5 });
+}
+  </script>
+</body>
+</html>

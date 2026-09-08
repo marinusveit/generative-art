@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sternenwirbel – Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Sternenwirbel</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Sternenwirbel – Sternspuren einer Langzeitbelichtung über einer Bergsilhouette
+// ============================================================
+
+const PAL = {
+  voidBlue: '#070b15',   // Zenit, Tiefblauschwarz
+  night:    '#1a2a48',   // Nachtblau am Horizont
+  star:     '#f5eddf',   // warmes Weiß der Spuren
+  amber:    '#d2a068',   // Bernstein, nur als Hauch
+  ridge:    '#04060b',   // schwarze Bergsilhouette
+};
+
+function setup() {
+  Poster.init({ name: 'sternenwirbel', aspect: 3 / 4, generate });
+}
+
+/** Weiche Stufe zwischen a und b. */
+function smoothstep(a, b, x) {
+  const t = constrain((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/** Eine Sternspur: Kreisbogen um den Pol, als Polylinie mit an- und abschwellender
+ *  Deckkraft. Das schwache Ende liegt am Bogenanfang, damit alle Spuren dieselbe
+ *  Drehrichtung lesen lassen. */
+function trail(px, py, r, a0, sweep, tint, alpha, weight) {
+  const segs = constrain(Math.round(sweep * r / 7), 8, 110);
+  strokeWeight(weight);
+  strokeCap(ROUND);
+  for (let i = 0; i < segs; i++) {
+    const u0 = i / segs, u1 = (i + 1) / segs, um = (u0 + u1) / 2;
+    // Kopf hell, Schweif ausklingend
+    const fade = smoothstep(0, 0.55, um) * (1 - 0.30 * smoothstep(0.88, 1, um));
+    // Feines Flackern, damit die Bögen nicht wie gezogene Drähte wirken
+    const flicker = 0.75 + 0.25 * noise(r * 0.02, a0 * 3 + um * 4);
+    stroke(Poster.rgba(tint, alpha * fade * flicker));
+    const b0 = a0 + sweep * u0, b1 = a0 + sweep * u1;
+    line(px + Math.cos(b0) * r, py + Math.sin(b0) * r,
+         px + Math.cos(b1) * r, py + Math.sin(b1) * r);
+  }
+}
+
+/** Kammprofil der Bergsilhouette: ein dominanter Gipfel links der Mitte,
+ *  eine kleinere Schulter rechts, darüber Rauschen. */
+function ridgeProfile(W, baseline, peakU, height, offset, roughness) {
+  const points = [];
+  for (let x = -10; x <= W + 10; x += 4) {
+    const u = x / W;
+    const summit = Math.exp(-Math.pow((u - peakU) / 0.17, 2));
+    const horn = Math.exp(-Math.pow((u - peakU) / 0.055, 2));
+    const shoulder = Math.exp(-Math.pow((u - peakU - 0.42) / 0.20, 2));
+    // Zwei Rauschebenen: grobe Kammform plus feine Zacken, sonst wird der Grat linealhaft
+    const rough = (Poster.fbm(u * 9, offset, 4) - 0.5) * roughness
+                + (noise(u * 27, offset + 5) - 0.5) * roughness * 0.6
+                + (noise(u * 64, offset + 9) - 0.5) * roughness * 0.22;
+    points.push([x, baseline - summit * height - horn * height * 0.34
+                    - shoulder * height * 0.46 + rough]);
+  }
+  return points;
+}
+
+function silhouette(points, bottom, tint) {
+  noStroke();
+  fill(tint);
+  beginShape();
+  vertex(points[0][0], bottom);
+  for (const [x, y] of points) vertex(x, y);
+  vertex(points[points.length - 1][0], bottom);
+  endShape(CLOSE);
+}
+
+// W, H sind logische Maße (lange Seite 1200).
+function generate(W, H) {
+  // Himmel: klarer Verlauf, oben tief, zum Horizont hin etwas aufgehellt
+  Poster.gradient(0, 0, W, H, [
+    [0.00, PAL.voidBlue],
+    [0.40, '#0d1728'],
+    [0.76, PAL.night],
+    [1.00, '#263a58'],
+  ], 220);
+
+  const horizon = H * 0.735;
+  // Pol im oberen rechten Drittelpunkt, beim Neuwürfeln nur im engen Fenster
+  const px = W * random(0.645, 0.695);
+  const py = H * random(0.255, 0.295);
+
+  // Ein paar sehr feine Streusterne, nur als Textur zwischen den Spuren
+  noStroke();
+  for (let i = 0; i < 70; i++) {
+    const x = random(W), y = random(horizon);
+    fill(Poster.rgba(PAL.star, random(18, 60)));
+    circle(x, y, random(0.7, 1.5));
+  }
+
+  // Sternspuren: gleiche Drehrichtung, nahe am Pol kurz, außen lang
+  const blueWhite = lerpColor(color(PAL.star), color('#7f9fd0'), 0.42);
+  const maxR = Math.sqrt(Math.max(px, W - px) ** 2 + Math.max(py, horizon - py) ** 2) * 1.18;
+  for (let i = 0; i < 540; i++) {
+    // Jede achte Spur bleibt bewusst nah am Pol, damit der Wirbel eine Mitte hat
+    const r = i % 8 === 3
+      ? 16 + Math.pow(random(), 0.8) * maxR * 0.22
+      : 14 + Math.pow(random(), 0.62) * maxR;
+    const a0 = random(TWO_PI);
+    const sweep = radians(random(30, 80));
+    const roll = random();
+    let tint = PAL.star, alpha, weight;
+    if (roll < 0.05) {                       // wenige Bernsteinspuren
+      tint = PAL.amber;
+      alpha = random(95, 155);
+      weight = random(1.1, 2.2);
+    } else if (roll < 0.13) {                // wenige blauweiße Spuren
+      tint = blueWhite;
+      alpha = random(85, 140);
+      weight = random(1.0, 2.0);
+    } else if (roll < 0.22) {                // einzelne hellere warme Spuren
+      alpha = random(80, 125);
+      weight = random(1.0, 1.9);
+    } else {                                 // die Masse: warmes Weiß, dünn
+      alpha = random(28, 62);
+      weight = 0.55 + Math.pow(random(), 2) * 0.95;
+    }
+    trail(px, py, r, a0, sweep, tint, alpha, weight);
+  }
+
+  // Polstern: kurzer Bogen plus weicher Kern
+  trail(px, py, 9, random(TWO_PI), radians(70), PAL.star, 150, 1.5);
+  Poster.glow(px, py, 26, PAL.star, 46, 16);
+  noStroke();
+  fill(Poster.rgba(PAL.star, 210));
+  circle(px, py, 3.4);
+
+  // Ganz schwacher Dunst über dem Horizont, dunkelblau mit einem Hauch Bernstein
+  noStroke();
+  for (let i = 0; i < 60; i++) {
+    const t = i / 60;
+    const y = horizon - 150 + t * 150;
+    fill(Poster.rgba(PAL.night, 4 + t * 34));
+    rect(0, y, W, 150 / 60 + 1);
+  }
+  for (let i = 0; i < 30; i++) {
+    const t = i / 30;
+    const y = horizon - 46 + t * 46;
+    fill(Poster.rgba(PAL.amber, t * t * 15));
+    rect(0, y, W, 46 / 30 + 1);
+  }
+
+  // Hintere Kette: sehr dunkles Blau, damit sie als eigene Ebene lesbar bleibt
+  const far = ridgeProfile(W, horizon + 34, random(0.74, 0.86), H * 0.048, 61, 44);
+  silhouette(far, H, lerpColor(color(PAL.ridge), color(PAL.night), 0.25));
+
+  // Hauch Dunst an der Basis der hinteren Kette, trennt die beiden Ebenen
+  noStroke();
+  for (let i = 0; i < 34; i++) {
+    const t = i / 34;
+    const y = horizon + 40 + t * 96;
+    fill(Poster.rgba(PAL.night, 30 * Math.sin(Math.PI * t)));
+    rect(0, y, W, 96 / 34 + 1);
+  }
+
+  // Vordere Kette bleibt schwarz
+  const near = ridgeProfile(W, horizon + 112, random(0.33, 0.40), H * 0.115, 17, 44);
+  silhouette(near, H, color(PAL.ridge));
+
+  // Unterkante minimal aufhellen, damit der Vordergrund kein toter Block wird.
+  // Das Band beginnt unterhalb des tiefsten Kammpunktes, bleibt also im Schwarz.
+  let lowest = 0;
+  for (const [, y] of near) lowest = Math.max(lowest, y);
+  const liftTop = Math.min(H - 40, lowest + 4);
+  const steps = 70;
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps;
+    const y = liftTop + t * (H - liftTop);
+    // Kubischer Anlauf, damit am oberen Bandrand keine Kante sichtbar wird
+    fill(Poster.rgba(PAL.night, 22 * t * t * t));
+    rect(0, y, W, (H - liftTop) / steps + 1);
+  }
+
+  Poster.vignette(W, H, { strength: 46 });
+  Poster.grain(W, H, { alpha: 13, coverage: 0.5 });
+}
+  </script>
+</body>
+</html>

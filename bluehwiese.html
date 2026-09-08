@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Blühwiese | Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Blühwiese</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Blühwiese – Frühlingswiese mit einzelnem Obstbaum auf dem Hügelkamm
+// ============================================================
+
+const PAL = {
+  paper:      '#f3eddc',   // Himmel und Papierton
+  greenLight: '#a8b97e',   // ferne, entsättigte Wiese
+  greenDark:  '#48653f',   // nahe, satte Wiese
+  poppy:      '#c4443a',   // Mohn
+  corn:       '#4a6ea8',   // Kornblume
+};
+const WHITE = '#fffdf0';   // Weißgelb, liegt über dem Papier
+
+/** p5.Color mit Alpha versehen, ohne Umweg über Hex. */
+function withA(c, a) { return color(red(c), green(c), blue(c), a); }
+
+function setup() {
+  Poster.init({ name: 'bluehwiese', aspect: 3 / 4, generate });
+}
+
+// ------------------------------------------------------------
+// Hügelkamm: sanfte Mulde aus einer breiten Kuppe plus Rauschen
+// ------------------------------------------------------------
+function hillY(x, W, H) {
+  const mound = H * 0.055 * Math.exp(-Math.pow((x - W * 0.60) / (W * 0.78), 2));
+  const wob = (Poster.fbm(x * 0.0022, 3.7, 3) - 0.5) * H * 0.020;
+  return H * 0.348 - mound + wob;
+}
+
+// ------------------------------------------------------------
+// Himmel: heller Papierverlauf, oben minimal kühl, am Horizont hell
+// ------------------------------------------------------------
+function sky(W, H, hz) {
+  noStroke();
+  const steps = 130;
+  for (let i = 0; i < steps; i++) {
+    const t = i / (steps - 1);
+    const y = t * hz;
+    fill(Poster.rgba(PAL.corn, 15 * Math.pow(1 - t, 2.2)));
+    rect(0, y, W, hz / steps + 1);
+    fill(Poster.rgba(WHITE, 115 * Math.pow(t, 2.2)));
+    rect(0, y, W, hz / steps + 1);
+  }
+  // Weiches Licht über dem Kamm, ohne Sonnenscheibe
+  Poster.glow(W * 0.30, H * 0.15, H * 0.26, WHITE, 40, 20);
+}
+
+// ------------------------------------------------------------
+// Wiesengrund: ferne Fläche hell, nach vorn satter
+// ------------------------------------------------------------
+function meadowGround(W, H) {
+  let hillLow = 0, hillTop = H;
+  for (let i = 0; i <= 120; i++) {
+    const y = hillY((i / 120) * W, W, H);
+    if (y > hillLow) hillLow = y;
+    if (y < hillTop) hillTop = y;
+  }
+  // Verlauf aus deckenden Lagen, die jeweils bis zur Unterkante reichen.
+  // Ihre Oberkanten sind mit Rauschen verzogen und greifen ineinander, damit
+  // keine waagerechte Bandkante sichtbar bleibt.
+  const far = lerpColor(color(PAL.greenLight), color(PAL.paper), 0.40);
+  const near = color(PAL.greenDark);
+  const span = H - hillTop;
+  const bands = 96;
+  const bh = span / bands;
+  noStroke();
+  for (let i = 0; i < bands; i++) {
+    const t = i / (bands - 1);
+    fill(lerpColor(far, near, Math.pow(t, 0.85)));
+    beginShape();
+    for (let j = 0; j <= 56; j++) {
+      const x = (j / 56) * W;
+      const wob = (Poster.fbm(x * 0.0035, i * 0.83, 2) - 0.5) * bh * 3.4;
+      vertex(x, Math.max(hillY(x, W, H), hillTop + (i - 1) * bh + wob));
+    }
+    vertex(W, H + 2); vertex(0, H + 2);
+    endShape(CLOSE);
+  }
+  return { top: hillTop, low: hillLow };
+}
+
+// ------------------------------------------------------------
+// Wiese: Grasstriche und Blütenpunkte, hinten klein und dicht,
+// vorn größer und lockerer. Farbverteilung fleckig aus Rauschen.
+// ------------------------------------------------------------
+function meadowGrass(W, H, hill) {
+  const hz = hill.top, span = H - hz;
+  strokeCap(ROUND);
+  for (let i = 0; i < 5600; i++) {
+    // Potenz staucht die Punkte zum Horizont: hinten dicht, vorn locker
+    const y = hz + span * Math.pow(random(), 1.9);
+    const x = random(-14, W + 14);
+    if (y < hillY(x, W, H) + 1) continue;
+    const d = (y - hz) / span;                       // 0 = fern, 1 = nah
+    if (d > 0.72 && random() < 0.45) continue;       // Vordergrund bleibt luftig
+    const len = lerp(1.2, 26, Math.pow(d, 1.35));
+    const tone = Poster.fbm(x * 0.0035, y * 0.0045, 3);
+    const col = lerpColor(color(PAL.greenDark), color(PAL.greenLight),
+                          constrain((tone - 0.5) * 3.2 + 0.45 + (1 - d) * 0.35, 0, 1));
+    stroke(withA(col, lerp(70, 185, d)));
+    strokeWeight(lerp(0.6, 2.2, d));
+    line(x, y, x + randomGaussian(0, len * 0.3), y - len);
+  }
+  noStroke();
+}
+
+/** Blütenfarbe an einem Ort: drei Rauschfelder konkurrieren, der stärkste
+ *  gewinnt. So entstehen zusammenhängende Felder statt gleichmäßiger Streuung. */
+function flowerHex(x, y) {
+  const nR = Poster.fbm(x * 0.0032, y * 0.0022, 2);
+  const nB = Poster.fbm(x * 0.0032 + 31.4, y * 0.0022 + 12.1, 2);
+  const nW = Poster.fbm(x * 0.0040 + 77.7, y * 0.0028 + 55.5, 2);
+  if (nR >= nB && nR >= nW) return nR > 0.47 ? PAL.poppy : null;
+  if (nB >= nW) return nB > 0.47 ? PAL.corn : null;
+  return nW > 0.53 ? WHITE : null;
+}
+
+function meadowFlowers(W, H, hill) {
+  const hz = hill.top, span = H - hz;
+  noStroke();
+  // Schwaden: flach in die Tiefe gestreckte Ellipsen, innen dicht, zum Rand
+  // ausdünnend. Hinten liegen sie flacher als vorn.
+  for (let c = 0; c < 105; c++) {
+    const cy = hz + span * Math.pow(random(), 1.8);
+    const cx = random(-W * 0.08, W * 1.08);
+    const hex = flowerHex(cx, cy);
+    if (!hex) continue;
+    const d = (cy - hz) / span;
+    const rx = lerp(W * 0.06, W * 0.17, d);
+    const ry = rx / lerp(6.5, 3.8, d);
+    const n = Math.round(lerp(85, 48, d) * random(0.6, 1.4));
+    for (let i = 0; i < n; i++) {
+      // Radius mit Potenz zur Mitte gezogen, Rand zusätzlich ausgedünnt
+      const rad = Math.pow(random(), 0.62), ang = random(TWO_PI);
+      if (random() > 1 - rad * rad * 0.85) continue;
+      const x = cx + cos(ang) * rad * rx;
+      const y = cy + sin(ang) * rad * ry;
+      if (y < hillY(x, W, H) + 2 || y > H + 6) continue;
+      const dd = constrain((y - hz) / span, 0, 1);
+      const size = lerp(1.8, 9.5, Math.pow(dd, 1.35)) * random(0.7, 1.3);
+      fill(Poster.rgba(hex, lerp(160, 245, dd)));
+      if (hex === WHITE) {
+        fill(Poster.rgba(hex, lerp(130, 205, dd)));
+        circle(x, y, size * 0.7);
+      } else {
+        ellipse(x, y, size, size * random(0.82, 1.1));
+        if (dd > 0.5 && size > 5) {
+          fill(Poster.rgba(PAL.greenDark, 100));
+          circle(x, y, size * 0.3);
+        }
+      }
+    }
+  }
+  // Einzelblüten lösen die Ränder der Horste auf
+  for (let i = 0; i < 420; i++) {
+    const y = hz + span * Math.pow(random(), 1.9);
+    const x = random(W);
+    if (y < hillY(x, W, H) + 2) continue;
+    const hex = flowerHex(x, y);
+    if (!hex || random() < 0.45) continue;
+    const d = (y - hz) / span;
+    const size = lerp(1.6, 8, Math.pow(d, 1.4)) * random(0.7, 1.2);
+    fill(Poster.rgba(hex, lerp(120, 210, d)));
+    circle(x, y, size);
+  }
+}
+
+// ------------------------------------------------------------
+// Obstbaum: rekursiv, Da-Vinci-Regel (Summe der Kinderquerschnitte
+// entspricht dem Elternquerschnitt), Trapezsegmente mit Verjüngung.
+// Winkel: 0 = nach oben, positiv = im Uhrzeigersinn.
+// ------------------------------------------------------------
+function growTree(x, y, len, angle, width, depth, out, tips) {
+  const segs = depth === 0 ? 5 : 3;
+  let px = x, py = y, a = angle;
+  const w0 = width;
+  const w1 = depth === 0 ? width * 0.74 : width * 0.70;
+  const chain = [];
+  // Jeder Ast krümmt sich gleichmäßig, dünne Zweige stärker als der Stamm
+  const bend = depth === 0 ? random(-0.04, 0.04) : random(-0.15, 0.15) * (0.6 + depth * 0.12);
+  const wobble = 0.14 + depth * 0.04;
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs, t1 = (i + 1) / segs;
+    a += bend + (noise(px * 0.02, py * 0.02, depth) - 0.5) * wobble;
+    const L = len / segs;
+    const nx = px + sin(a) * L, ny = py - cos(a) * L;
+    chain.push({ x1: px, y1: py, x2: nx, y2: ny,
+                 w1: lerp(w0, w1, t0), w2: lerp(w0, w1, t1), depth });
+    px = nx; py = ny;
+  }
+  for (const c of chain) out.push(c);
+
+  if (depth >= 9 || w1 < 0.34 || len < 6) { tips.push({ x: px, y: py, depth }); return; }
+
+  // Da Vinci: Summe der Kinderquerschnitte gleich Elternquerschnitt,
+  // also Kindbreite = Elternbreite * sqrt(Anteil)
+  const nChildren = (depth >= 1 && depth <= 5 && random() < 0.5) ? 3 : 2;
+  let shares;
+  if (nChildren === 2) { const s = random(0.44, 0.60); shares = [s, 1 - s]; }
+  else { const s1 = random(0.34, 0.44), s2 = random(0.26, 0.34); shares = [s1, s2, 1 - s1 - s2]; }
+
+  const spread = lerp(0.60, 0.95, min(depth, 5) / 5);
+  const lead = a + random(-0.16, 0.16);
+  const dirs = [];
+  if (depth <= 1) {
+    // Untere Gabeln teilen sich beidseitig auf, damit keine Kronenhälfte
+    // leer bleibt (Kelchform eines Obstbaums)
+    dirs.push(lead - random(0.42, 0.72), lead + random(0.42, 0.72));
+    if (nChildren === 3) dirs.splice(1, 0, lead + random(-0.14, 0.14));
+  } else {
+    // Weiter oben führt ein Kind, die anderen zweigen zur Seite ab
+    const side = random() < 0.5 ? -1 : 1;
+    dirs.push(lead, lead + side * random(spread * 0.8, spread * 1.35));
+    if (nChildren === 3) dirs.push(lead - side * random(spread * 0.7, spread * 1.15));
+  }
+
+  for (let i = 0; i < nChildren; i++) {
+    let ca = dirs[i];
+    if (abs(ca) > 1.5) ca *= 0.86;                    // Aufwärtsdrang der Krone
+    const cw = w1 * sqrt(shares[i]);
+    const straight = depth <= 1 || i === 0;
+    const cl = len * (straight ? random(0.70, 0.84) : random(0.58, 0.74)) * (depth === 0 ? 1.1 : 1);
+    growTree(px, py, cl, ca, cw, depth + 1, out, tips);
+  }
+}
+
+function branchQuad(b, col) {
+  const a = atan2(b.y2 - b.y1, b.x2 - b.x1);
+  const nx = -sin(a), ny = cos(a);
+  const h1 = b.w1 / 2, h2 = b.w2 / 2;
+  fill(col);
+  noStroke();
+  beginShape();
+  vertex(b.x1 + nx * h1, b.y1 + ny * h1);
+  vertex(b.x2 + nx * h2, b.y2 + ny * h2);
+  vertex(b.x2 - nx * h2, b.y2 - ny * h2);
+  vertex(b.x1 - nx * h1, b.y1 - ny * h1);
+  endShape(CLOSE);
+  // Runde Gelenke, damit die Kette an den Knicken nicht aufreißt
+  circle(b.x1, b.y1, b.w1);
+  circle(b.x2, b.y2, b.w2);
+}
+
+function drawTree(W, H) {
+  const cx = W * (0.655 + random(-0.025, 0.025));
+  const base = hillY(cx, W, H) + H * 0.030;
+  let th = H * 0.26;
+
+  const branches = [], tips = [];
+  growTree(cx, base, th * 0.30, random(-0.07, 0.07), th * 0.060, 0, branches, tips);
+
+  // Der gewachsene Baum fällt jedes Mal anders aus. Er wird um seinen Fußpunkt
+  // auf eine Kronenbreite von 30 bis 36 Prozent der Bildbreite gebracht und
+  // zusätzlich so weit geschrumpft, dass er den Bildrand nicht berührt.
+  let minY = base, minX = cx, maxX = cx;
+  for (const b of branches) {
+    minY = Math.min(minY, b.y1, b.y2);
+    minX = Math.min(minX, b.x1, b.x2);
+    maxX = Math.max(maxX, b.x1, b.x2);
+  }
+  const pad = th * 0.10;                  // Blattkleckse ragen über die Astenden hinaus
+  const k = Math.min(
+    (W * random(0.305, 0.355)) / (maxX - minX + 2 * pad),
+    (base - H * 0.060) / (base - minY + pad),
+    (W * 0.970 - cx) / (maxX + pad - cx),
+    (cx - W * 0.050) / (cx - minX + pad));
+  for (const b of branches) {
+    b.x1 = cx + (b.x1 - cx) * k; b.x2 = cx + (b.x2 - cx) * k;
+    b.y1 = base + (b.y1 - base) * k; b.y2 = base + (b.y2 - base) * k;
+  }
+  for (const tp of tips) {
+    tp.x = cx + (tp.x - cx) * k;
+    tp.y = base + (tp.y - base) * k;
+  }
+  th *= k;
+  // Stammstärke unabhängig von der Geometrie: der Fuß misst rund drei Prozent
+  // der Bildbreite, die Verjüngung nach Da Vinci bleibt dabei erhalten.
+  const wk = (W * random(0.028, 0.034)) / branches[0].w1;
+  for (const b of branches) { b.w1 *= wk; b.w2 *= wk; }
+
+  // Schatten: weiche, breite Ellipse, Licht kommt von rechts oben
+  noStroke();
+  for (let i = 26; i >= 1; i--) {
+    const t = i / 26;
+    fill(Poster.rgba(PAL.greenDark, 4));
+    ellipse(cx - th * 0.11, base + th * 0.035, th * 1.40 * t, th * 0.26 * t);
+  }
+
+  const bark = lerpColor(color('#4b3524'), color(PAL.greenDark), 0.22);
+  fill(bark);
+  ellipse(branches[0].x1, branches[0].y1 + 1, branches[0].w1 * 1.9, branches[0].w1 * 0.5);
+  for (const b of branches) branchQuad(b, bark);
+
+  // Krone: viele kleine, überlappende Blattkleckse in zwei Grüntönen.
+  // Die Zwischenräume lassen das Astskelett teilweise durchscheinen.
+  const leafA = lerpColor(color(PAL.greenDark), color(PAL.greenLight), 0.22);
+  const leafB = lerpColor(color(PAL.greenLight), color(PAL.paper), 0.10);
+  noStroke();
+  const blossoms = [];
+  // Erste Lage: weiche Massen schließen die Krone, damit sie nicht löchrig wirkt
+  for (const tp of tips) {
+    fill(withA(lerpColor(leafA, leafB, 0.35), 105));
+    ellipse(tp.x, tp.y, th * random(0.10, 0.15), th * random(0.08, 0.12));
+  }
+  // Zweite Lage: einzelne Blattkleckse, ihre Lücken lassen die Äste durchscheinen
+  for (const tp of tips) {
+    const r = th * random(0.055, 0.085);
+    for (let i = 0; i < 22; i++) {
+      const warm = Poster.fbm(tp.x * 0.012 + i * 0.09, tp.y * 0.012, 2);
+      fill(withA(lerpColor(leafA, leafB, constrain((warm - 0.5) * 2.4 + 0.5, 0, 1)),
+                 random(140, 215)));
+      push();
+      translate(tp.x + randomGaussian(0, r * 0.68), tp.y + randomGaussian(0, r * 0.58));
+      rotate(random(-PI, PI));
+      ellipse(0, 0, r * random(0.42, 0.80), r * random(0.28, 0.52));
+      pop();
+    }
+    if (random() < 0.85) blossoms.push({ x: tp.x, y: tp.y, r });
+  }
+  // Weißrosa Blütenpunkte sitzen außen auf den Blattgruppen
+  const petal = lerpColor(color(WHITE), color(PAL.poppy), 0.18);
+  for (const bl of blossoms) {
+    for (let i = 0; i < 9; i++) {
+      fill(withA(petal, random(170, 245)));
+      circle(bl.x + randomGaussian(0, bl.r * 0.75),
+             bl.y + randomGaussian(0, bl.r * 0.65), random(2.6, 5.4));
+    }
+  }
+  // Ein paar heruntergewehte Blüten auf der Wiese darunter
+  for (let i = 0; i < 30; i++) {
+    fill(withA(petal, random(90, 180)));
+    circle(cx + randomGaussian(0, th * 0.45), base + random(0, H - base) * random(),
+           random(1.6, 3.4));
+  }
+}
+
+function generate(W, H) {
+  background(PAL.paper);
+  const hz = H * 0.348;
+  sky(W, H, hz);
+  const hill = meadowGround(W, H);
+  drawTree(W, H);
+  meadowGrass(W, H, hill);
+  meadowFlowers(W, H, hill);
+  Poster.paperFibers(W, H, { alpha: 7, cell: 6 });
+  Poster.grain(W, H, { alpha: 16 });
+}
+  </script>
+</body>
+</html>

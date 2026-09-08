@@ -31,6 +31,9 @@ Poster-Serie (September 2026, Fundament `poster.js` + `poster.css`):
 | `bergspiegel.html` | Bergkessel in Petrol, Spiegelung, goldene Sonne | 3:4 |
 | `goldene-birken.html` | Birken und goldenes Laub um eine neblige Lichtung | 3:4 |
 | `duenengold.html` | Dünen in Ocker und Terrakotta, feine Windlinien | 3:4 |
+| `schilfufer.html` | Schilfhalme auf Eisfläche im Winterdunst, Sepia und Rostrot | 3:2 |
+| `sternenwirbel.html` | Sternspuren um den Polarstern über zwei Bergketten | 3:4 |
+| `bluehwiese.html` | Frühlingswiese mit Blütenschwaden und Obstbaum (Da-Vinci-Regel) | 3:4 |
 
 Weitere Dateien: `_template.html` (Vorlage für neue Motive), `gallery.html`,
 `ART-DIRECTION.md` (Gestaltungsregeln, verbindlich), `README.md` (Nutzersicht),
