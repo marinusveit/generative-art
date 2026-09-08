@@ -34,7 +34,9 @@ const PAL = {
 };
 
 const CELL    = 5;    // Gitterweite in logischen Einheiten
-const LEVELS  = 34;   // Anzahl Höhenlinien
+// Höhenstufe bewusst grob: bei 34 Stufen liefen die Linien in den steilen
+// Flanken der Bildmitte ineinander.
+const LEVELS  = 26;   // Anzahl Höhenlinien
 const MAIN_EVERY = 5; // jede n-te Linie ist Hauptlinie
 const MARGIN  = 40;   // Rand innen bis Rahmen
 
@@ -308,16 +310,18 @@ function drawContours(W, H) {
     const level = mn + span * (0.05 + 0.93 * t);
     const isMain = (i % MAIN_EVERY) === 0;
     if (isMain) {
-      stroke(Poster.rgba(PAL.gold, 190 + 55 * t));
-      strokeWeight(1.4);
+      stroke(Poster.rgba(PAL.gold, 195 + 55 * t));
+      strokeWeight(1.6);
     } else {
-      stroke(Poster.rgba(PAL.copper, 168 + 62 * t));
-      strokeWeight(0.7);
+      stroke(Poster.rgba(PAL.copper, 160 + 62 * t));
+      strokeWeight(0.55);
     }
     const polys = chain(marching(hGrid, level));
     for (let k = 0; k < polys.length; k++) {
       if (polys[k].length < 5) continue;   // Splitter weglassen
-      const sp = smoothPoly(polys[k], 2);
+      // Drei Glättungsdurchgänge: die Linien laufen weicher und drängen sich
+      // in den steilen Flanken nicht mehr aneinander.
+      const sp = smoothPoly(polys[k], 3);
       strokePoly(sp);
       if (isMain && sp.length > 40) mains.push(sp);
     }
@@ -339,51 +343,87 @@ function drawLake(W, H) {
   // Fläche füllen, dann die Höhenlinien darunter sind verdeckt
   noStroke();
   fill(PAL.water);
-  for (const s of shores) {
-    beginShape();
-    for (const p of s) vertex(p[0], p[1]);
-    endShape(CLOSE);
-  }
+  for (const s of shores) closedPoly(s);
 
-  // Wasserlinien: waagerechte Striche, an den Ufern ausgedünnt
+  // Ausdehnung des Seespiegels, für die Verdichtung zum Ufer hin
+  let yTop = Infinity, yBot = -Infinity;
+  for (const s of shores) for (const p of s) {
+    if (p[1] < yTop) yTop = p[1];
+    if (p[1] > yBot) yBot = p[1];
+  }
+  const yMid = (yTop + yBot) / 2, half = Math.max(1, (yBot - yTop) / 2);
+
+  // Wasserlinien: waagerechte Striche, zum Ufer hin dichter und feiner
   strokeCap(ROUND);
   const y0 = LAKE.y - LAKE.ry * 2.4, y1 = LAKE.y + LAKE.ry * 2.4;
-  for (let y = y0; y <= y1; y += 9) {
-    if (random() < 0.14) continue;   // unregelmäßige Lücken, kein Rasterblock
-    let runStart = null;
-    let prevIn = false;
-    for (let x = LAKE.x - LAKE.rx * 2.6; x <= LAKE.x + LAKE.rx * 2.6; x += 2) {
-      const inside = lakeAt(x, y) > 0;
-      if (inside && !prevIn) runStart = x;
-      if (!inside && prevIn && runStart !== null) {
-        emitWaterLine(runStart, x, y);
-        runStart = null;
+  let y = y0;
+  while (y <= y1) {
+    const u = constrain(Math.abs(y - yMid) / half, 0, 1);
+    if (random() > 0.13) {           // unregelmäßige Lücken, kein Rasterblock
+      let runStart = null;
+      let prevIn = false;
+      for (let x = LAKE.x - LAKE.rx * 2.6; x <= LAKE.x + LAKE.rx * 2.6; x += 2) {
+        const inside = lakeAt(x, y) > 0;
+        if (inside && !prevIn) runStart = x;
+        if (!inside && prevIn && runStart !== null) {
+          emitWaterLine(runStart, x, y, u);
+          runStart = null;
+        }
+        prevIn = inside;
       }
-      prevIn = inside;
+    }
+    y += lerp(13, 2.8, Math.pow(u, 0.8));
+  }
+
+  // Isobathen: ein bis zwei Tiefenlinien in aufgehellter Wasserfarbe
+  const deep = lerpColor(color(PAL.water), color(PAL.light), 0.34);
+  noFill();
+  strokeJoin(ROUND);
+  const isoLevels = [0.26, 0.52];
+  for (let li = 0; li < isoLevels.length; li++) {
+    stroke(red(deep), green(deep), blue(deep), 170 - li * 45);
+    strokeWeight(li === 0 ? 1.0 : 0.75);
+    const iso = chain(marching(lakeGrid, isoLevels[li]));
+    for (const p of iso) {
+      if (p.length < 16) continue;
+      strokePoly(smoothPoly(p, 2));
     }
   }
 
-  // Uferlinie in Gold
+  // Uferlinie in Gold, darüber ein feiner hellerer Saum
   noFill();
   stroke(Poster.rgba(PAL.gold, 225));
-  strokeWeight(1.4);
-  for (const s of shores) {
-    beginShape();
-    for (const p of s) vertex(p[0], p[1]);
-    endShape(CLOSE);
-  }
+  strokeWeight(1.5);
+  for (const s of shores) closedPoly(s);
+  stroke(Poster.rgba(PAL.light, 120));
+  strokeWeight(0.6);
+  for (const s of shores) closedPoly(s);
 }
 
-function emitWaterLine(xa, xb, y) {
+function closedPoly(s) {
+  beginShape();
+  for (const p of s) vertex(p[0], p[1]);
+  endShape(CLOSE);
+}
+
+// Ein Wasserstrich, in Abschnitten gezeichnet: zum Ufer hin (an den Enden und
+// bei großem u) läuft er dünner und blasser aus.
+function emitWaterLine(xa, xb, yy, u) {
   const len = xb - xa;
-  if (len < 26) return;
-  const inset = 7 + len * 0.06;
+  if (len < 8) return;
+  const inset = 2.5 + len * 0.035;
   const a = xa + inset, b = xb - inset;
-  if (b - a < 12) return;
-  const alpha = map(min(len, 220), 26, 220, 22, 62);
-  stroke(Poster.rgba(PAL.gold, alpha));
-  strokeWeight(0.55);
-  line(a, y, b, y);
+  if (b - a < 5) return;
+  const base = map(min(len, 220), 8, 220, 22, 66);
+  const w0 = lerp(0.78, 0.36, u);
+  const segs = 14;
+  for (let k = 0; k < segs; k++) {
+    const v0 = k / segs, v1 = (k + 1) / segs, vm = (v0 + v1) / 2;
+    const env = 1 - Math.pow(Math.abs(2 * vm - 1), 2.2);
+    stroke(Poster.rgba(PAL.gold, base * (0.28 + 0.72 * env)));
+    strokeWeight(w0 * (0.55 + 0.45 * env));
+    line(lerp(a, b, v0), yy, lerp(a, b, v1), yy);
+  }
 }
 
 // ---------- PCB-Akzente ----------

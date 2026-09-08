@@ -30,8 +30,12 @@ function setup() {
   Poster.init({ name: 'goldene-birken', aspect: 3 / 4, generate });
 }
 
-function tree(x, bottom, height, width, lean, depth) {
+function tree(x, bottom, height, width, lean, depth, leafCount) {
   const tint = lerpColor(color(PAL.mist), color(PAL.ink), depth);
+  // Zweiter, tieferer Goldton aus der Palette abgeleitet: vorne mischen sich
+  // helles und gesättigtes Laub, hinten bleibt es luftig.
+  const goldDeep = lerpColor(color(PAL.gold), color(PAL.ink), 0.30);
+  const leaves = leafCount == null ? 27 : leafCount;
   const trunkX = t => x + lean * t + (noise(t * 2, x * 0.03) - 0.5) * width * t;
   noStroke();
   fill(lerpColor(color(PAL.mist), color(PAL.bark), depth));
@@ -72,10 +76,11 @@ function tree(x, bottom, height, width, lean, depth) {
     if (depth < 0.4) continue;
     // Blattgruppen an den Zweigenden lassen zwischen den Stämmen Luft.
     noStroke();
-    for (let k = 0; k < 27; k++) {
+    for (let k = 0; k < leaves; k++) {
       const lx = endX + randomGaussian(0, reach * 0.25);
       const ly = endY + randomGaussian(0, reach * 0.22);
-      fill(lerpColor(color(PAL.gold), color(PAL.paper), random(0, 0.48)));
+      const base = random() < 0.38 ? goldDeep : color(PAL.gold);
+      fill(lerpColor(base, color(PAL.paper), random(0, 0.48)));
       push();
       translate(lx, ly);
       rotate(random(-1.2, 1.2));
@@ -86,12 +91,68 @@ function tree(x, bottom, height, width, lean, depth) {
   }
 }
 
+/** Bodengrund: mehrere weiche Lagen mit unruhiger Oberkante, kein harter Rand. */
+function drawGround(W, H) {
+  const soil = lerpColor(color(PAL.mist), color(PAL.ink), 0.18);
+  noStroke();
+  for (let k = 0; k < 5; k++) {
+    fill(red(soil), green(soil), blue(soil), 30);
+    beginShape();
+    vertex(-6, H + 8);
+    for (let x = -6; x <= W + 6; x += W / 90) {
+      const n = Poster.fbm(x * 0.004 + k * 9.1, 3.7, 3);
+      vertex(x, H * (0.830 + k * 0.030) + (n - 0.5) * H * 0.032);
+    }
+    vertex(W + 6, H + 8);
+    endShape(CLOSE);
+  }
+  for (let i = 0; i < 60; i++) {
+    const t = i / 59;
+    fill(red(soil), green(soil), blue(soil), 3 + t * 13);
+    rect(0, H * (0.86 + t * 0.14), W, H * 0.0028 + 1);
+  }
+}
+
+/** Laubschicht vor den Stämmen: dicht am Boden, nach oben ausdünnend. */
+function drawLitter(W, H, bases) {
+  const soil = lerpColor(color(PAL.mist), color(PAL.ink), 0.12);
+  noStroke();
+  // Dunst über den Stammfüßen bindet die Bäume an den Boden.
+  for (let i = 0; i < 46; i++) {
+    const t = i / 45;
+    fill(red(soil), green(soil), blue(soil), 4 + t * t * 28);
+    rect(0, H * (0.90 + t * 0.10), W, H * 0.0026 + 1);
+  }
+  for (const b of bases) {
+    const y = Math.min(b.bottom, H * 0.985);
+    fill(red(soil), green(soil), blue(soil), 26);
+    ellipse(b.x, y, b.w * 7.0, b.w * 1.5);
+    fill(red(soil), green(soil), blue(soil), 40);
+    ellipse(b.x, y, b.w * 4.0, b.w * 0.85);
+  }
+  const goldDeep = lerpColor(color(PAL.gold), color(PAL.ink), 0.30);
+  for (let i = 0; i < 900; i++) {
+    const t = Math.pow(random(1), 0.42);          // nach unten hin dicht
+    const y = lerp(H * 0.79, H * 1.005, t);
+    const x = random(-8, W + 8);
+    if (x > W * 0.38 && x < W * 0.62 && random() < 0.55 - t * 0.34) continue;
+    const c = lerpColor(random() < 0.34 ? goldDeep : color(PAL.gold),
+                        color(PAL.paper), random(0, 0.46));
+    fill(red(c), green(c), blue(c), random(105, 230));
+    push();
+    translate(x, y);
+    rotate(random(-0.6, 0.6));
+    ellipse(0, 0, random(4, 11), random(2.4, 5));
+    pop();
+  }
+}
+
 function generate(W, H) {
   background(PAL.paper);
   Poster.gradient(0, 0, W, H, [[0, PAL.paper], [0.58, PAL.mist], [1, PAL.paper]]);
   for (let i = 0; i < 15; i++) {
     tree((i + random(-0.25, 0.25)) * W / 14, H * 0.76,
-      random(H * 0.50, H * 0.79), random(5, 10), random(-18, 18), 0.18);
+      random(H * 0.50, H * 0.79), random(4, 11), random(-30, 30), 0.18);
   }
   // Die Nebelschicht trennt die fernen Stämme von den vorderen Gruppen.
   for (let i = 0; i < 110; i++) {
@@ -100,19 +161,29 @@ function generate(W, H) {
     fill(Poster.rgba(PAL.paper, 205 * Math.exp(-Math.pow((t - 0.65) / 0.35, 2))));
     rect(0, H * (0.35 + t * 0.65), W, H * 0.006 + 1);
   }
+  drawGround(W, H);
+
   const positions = [0.08, 0.22, 0.34, 0.72, 0.85, 0.96];
+  // Ein bis zwei Stämme treten als Vordergrund heraus: deutlich dicker und
+  // um 2 bis 5 Grad geneigt. Der Rest streut nur leicht.
+  const heroA = random() < 0.5 ? 0 : positions.length - 1;
+  const heroB = random() < 0.6 ? (heroA === 0 ? 3 : 2) : -1;
+  const bases = [];
   for (let i = 0; i < positions.length; i++) {
     const x = W * (positions[i] + random(-0.012, 0.012));
-    const bottom = H * random(0.90, 1.03);
-    tree(x, bottom, H * random(0.82, 1.02), random(18, 31), random(-34, 34), 0.9);
+    // Die Füße liegen im Laub bzw. unter dem Bildrand, kein abgeschnittener Stumpf
+    const bottom = H * random(0.98, 1.06);
+    const height = H * random(0.84, 1.04);
+    const hero = i === heroA || i === heroB;
+    // Neigungswinkel in den seitlichen Versatz über die Stammhöhe umrechnen
+    const deg = hero ? random(2.2, 5.0) * (random() < 0.5 ? -1 : 1) : random(-1.5, 1.5);
+    const lean = Math.tan(deg * Math.PI / 180) * height;
+    const width = hero ? random(34, 46) : random(16, 27);
+    tree(x, bottom, height, width, lean, 0.9, hero ? 38 : 23);
+    bases.push({ x: x, w: width, bottom: bottom });
   }
-  noStroke();
-  for (let i = 0; i < 260; i++) {
-    const x = random(W), y = random(H * 0.88, H);
-    if (x > W * 0.40 && x < W * 0.64 && random() < 0.88) continue;
-    fill(Poster.rgba(PAL.gold, random(45, 140)));
-    ellipse(x, y, random(2, 7), random(1, 3));
-  }
+
+  drawLitter(W, H, bases);
   Poster.paperFibers(W, H, { alpha: 7, cell: 6 });
   Poster.grain(W, H, { alpha: 18 });
 }

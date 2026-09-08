@@ -113,21 +113,43 @@ function drawMoon(m) {
   noStroke();
   fill(PAL.moon);
   circle(m.x, m.y, m.r * 2);
-  // Mare-Flecken: weiche dunklere Rauschflecken
-  for (let i = 0; i < 2600; i++) {
-    const a = random(TWO_PI), rr = sqrt(random()) * m.r * 0.96;
-    const x = m.x + cos(a) * rr, y = m.y + sin(a) * rr;
-    const n = noise(x * 0.035, y * 0.035);
-    if (n < 0.5) continue;
-    fill(Poster.rgba('#b8a888', (n - 0.5) * 120));
-    circle(x, y, random(3, 7));
+
+  const ctx = drawingContext;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(m.x, m.y, m.r, 0, TWO_PI);
+  ctx.clip();
+
+  // Maria: wenige große, sehr weiche Flächen mit geringem Kontrast.
+  // Jede besteht aus konzentrischen Ellipsen mit linear abfallender Deckkraft,
+  // deshalb entsteht kein Fleckenmuster, sondern ein Verlauf.
+  const maria = floor(random(3, 5));
+  for (let i = 0; i < maria; i++) {
+    const a = random(TWO_PI), rr = sqrt(random()) * m.r * 0.52;
+    const R = m.r * random(0.42, 0.68);
+    const squash = random(0.6, 0.95), rot = random(TWO_PI);
+    push();
+    translate(m.x + cos(a) * rr, m.y + sin(a) * rr);
+    rotate(rot);
+    noStroke();
+    const steps = 30;
+    for (let k = steps; k >= 1; k--) {
+      const t = k / steps;
+      fill(Poster.rgba('#d6c8a6', 2.6 * (1 - t)));
+      ellipse(0, 0, R * 2 * t, R * 2 * t * squash);
+    }
+    pop();
   }
-  // Randabdunklung, damit die Scheibe rund wirkt
+  ctx.restore();
+
+  // Feiner Randabfall: außen am dunkelsten, nach innen auslaufend
   noFill();
-  for (let i = 0; i < 6; i++) {
-    stroke(Poster.rgba('#c9b993', 18));
-    strokeWeight(1.5);
-    circle(m.x, m.y, m.r * 2 - i * 1.6);
+  const rings = 24, step = m.r * 0.05;
+  for (let i = 0; i < rings; i++) {
+    const t = i / rings;
+    stroke(Poster.rgba('#b6a67f', 20 * Math.pow(1 - t, 2.4)));
+    strokeWeight(step * 1.9);
+    circle(m.x, m.y, m.r * 2 - step * (i + 0.9) * 2);
   }
   noStroke();
 }
@@ -312,12 +334,13 @@ function growTree(x, y, len, angle, width, depth, out, treeH) {
   }
 }
 
-function branchQuad(g, b, hex, xShift, yMap) {
+function branchQuad(g, b, hex, xShift, yMap, wMul) {
   const a = atan2(b.y2 - b.y1, b.x2 - b.x1);
   const nx = -sin(a), ny = cos(a);
   const x1 = b.x1 + (xShift ? xShift(b.y1) : 0), x2 = b.x2 + (xShift ? xShift(b.y2) : 0);
   const y1 = yMap ? yMap(b.y1) : b.y1, y2 = yMap ? yMap(b.y2) : b.y2;
-  const h1 = b.w1 / 2, h2 = b.w2 / 2;
+  const k = wMul || 1;
+  const h1 = b.w1 * k / 2, h2 = b.w2 * k / 2;
   g.fill(hex);
   g.noStroke();
   g.beginShape();
@@ -327,8 +350,8 @@ function branchQuad(g, b, hex, xShift, yMap) {
   g.vertex(x1 - nx * h1, y1 - ny * h1);
   g.endShape(CLOSE);
   // Runde Gelenke, damit die Kette keine Knicke zeigt
-  g.circle(x1, y1, b.w1);
-  g.circle(x2, y2, b.w2);
+  g.circle(x1, y1, b.w1 * k);
+  g.circle(x2, y2, b.w2 * k);
 }
 
 function drawTree(branches) {
@@ -344,34 +367,42 @@ function drawTree(branches) {
 // So stapeln sich die Gelenkkreise nicht zu einer Perlenkette.
 function drawTreeReflection(branches, shoreY, H) {
   const s = Poster.state.s;
+  const W = Poster.state.W;
   const g = createGraphics(width, height);
   g.pixelDensity(1);
   g.scale(s);
-  const yMap = (y) => shoreY + (shoreY - y) * 0.9;
-  const xShift = (y) => (noise(y * 0.045, 77) - 0.5) * 10 * (1 + (shoreY - y) / 200);
-  for (const b of branches) branchQuad(g, b, PAL.ink, xShift, yMap);
+  // Leicht gestreckt (Faktor > 1), seitlicher Versatz wächst mit der Tiefe
+  const yMap = (y) => shoreY + (shoreY - y) * 1.1;
+  const xShift = (y) => (noise(y * 0.045, 77) - 0.5) * 15 * (1 + (shoreY - y) / 170);
+  // Deckend in den Puffer, sonst stapeln sich die Gelenkkreise. Die Äste sind
+  // etwas breiter als im Original, das liest sich im Wasser weicher.
+  for (const b of branches) branchQuad(g, b, PAL.ink, xShift, yMap, 1.35);
   // Nach unten ausblenden: Wasserfarbe mit steigender Deckkraft darüberlegen
-  const W = Poster.state.W;
   g.noStroke();
   const steps = 60;
   for (let i = 0; i < steps; i++) {
     const t = i / steps;
     const y0 = shoreY + t * (H - shoreY);
-    g.fill(Poster.rgba(PAL.water, 255 * pow(t, 0.8)));
+    g.fill(Poster.rgba(PAL.water, 255 * pow(t, 1.5)));
     g.rect(0, y0, W, (H - shoreY) / steps + 1);
   }
+  // Dreimal versetzt einblenden: ein weicher Saum ohne Pixelfilter,
+  // der Versatz ist in logischen Einheiten und skaliert mit dem Export.
   push();
-  tint(255, 150);
+  tint(255, 70);
+  image(g, -3, 0, W, H);
+  image(g, 3, 0, W, H);
+  tint(255, 215);
   image(g, 0, 0, W, H);
   pop();
   g.remove();
-  // Wasserstreifen über der Spiegelung: brechen sie in Bänder
+  // Wasserstreifen: schmale waagerechte Bänder brechen die Spiegelung auf
   noStroke();
-  for (let i = 0; i < 260; i++) {
-    const y = shoreY + random(0, H - shoreY) * random();
-    const x = random(0, 700);
-    fill(Poster.rgba(PAL.water, random(30, 90)));
-    rect(x, y, random(20, 120), random(1, 2.5));
+  for (let i = 0; i < 520; i++) {
+    const y = shoreY + pow(random(), 1.25) * (H - shoreY);
+    const x = random(-60, W * 0.72);
+    fill(Poster.rgba(PAL.water, random(60, 165)));
+    rect(x, y, random(35, 190), random(1.2, 3.4));
   }
 }
 

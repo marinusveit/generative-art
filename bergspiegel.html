@@ -52,6 +52,21 @@ function silhouette(points, bottom, tint) {
   endShape(CLOSE);
 }
 
+/**
+ * Dunstschleier mit glockenförmigem Profil: die Deckkraft fällt zu beiden
+ * Rändern hin auf null ab, deshalb entsteht keine sichtbare Bandkante.
+ */
+function haze(W, y0, y1, center, sigma, peak) {
+  const n = 110;
+  const step = (y1 - y0) / n;
+  noStroke();
+  for (let i = 0; i < n; i++) {
+    const y = y0 + i * step;
+    fill(Poster.rgba(PAL.paper, peak * Math.exp(-Math.pow((y - center) / sigma, 2))));
+    rect(0, y, W, step * 1.25);
+  }
+}
+
 function generate(W, H) {
   background(PAL.paper);
   const horizon = H * 0.55;
@@ -75,6 +90,10 @@ function generate(W, H) {
     endShape();
   }
 
+  // Dunst über dem Horizont: die hellste Kette läuft darin aus, statt als
+  // Kante zu enden.
+  haze(W, horizon - H * 0.115, horizon, horizon, H * 0.046, 52);
+
   noStroke();
   fill(PAL.mist);
   rect(0, horizon, W, H - horizon);
@@ -82,9 +101,22 @@ function generate(W, H) {
   translate(0, horizon * 2);
   scale(1, -1);
   for (const layer of layers) {
-    silhouette(layer.points, horizon, lerpColor(color(layer.tint), color(PAL.mist), 0.26));
+    // Die Spiegelung ist flauer und heller als das Original.
+    const soft = lerpColor(color(layer.tint), color(PAL.mist), 0.42);
+    silhouette(layer.points, horizon, lerpColor(soft, color(PAL.paper), 0.10));
   }
   pop();
+
+  // Wellenraster: schmale Streifen in Wasserfarbe brechen die Spiegelung,
+  // nach unten hin dichter und deckender.
+  noStroke();
+  let wy = horizon + H * 0.008;
+  while (wy < H) {
+    const depth = constrain((wy - horizon) / (H - horizon), 0, 1);
+    fill(Poster.rgba(PAL.mist, 34 + depth * 78));
+    rect(0, wy, W, H * (0.0016 + depth * 0.0034));
+    wy += H * (0.024 - depth * 0.016) * (0.6 + noise(wy * 0.03, 4.4) * 0.8);
+  }
 
   // Helle Wasserlinien lösen die gespiegelten Silhouetten auf.
   for (let i = 0; i < 850; i++) {
@@ -95,9 +127,15 @@ function generate(W, H) {
     strokeWeight(random(0.6, 1.6));
     line(x, y, x + random(5, 25) * (0.4 + depth * 2.8), y);
   }
-  stroke(Poster.rgba(PAL.paper, 160));
-  strokeWeight(2);
+
+  // Derselbe Dunst greift ins Wasser über: kein harter Schnitt am Horizont.
+  haze(W, horizon, horizon + H * 0.105, horizon, H * 0.042, 56);
+  // Weiche Wasserkante statt hartem Strich
+  noFill();
+  stroke(Poster.rgba(PAL.paper, 78));
+  strokeWeight(1.4);
   line(0, horizon + 1, W, horizon + 1);
+  noStroke();
 
   // Ein schmaler Ufersaum verankert das offene Wasser im Vordergrund.
   noStroke();

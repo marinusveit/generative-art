@@ -44,12 +44,16 @@ function setup() {
 function makeRidge(W, opts) {
   const peaks = [];
   const count = opts.peakCount;
+  // Streuung der Gipfelplätze; vorne größer, damit die Abstände unruhig werden
+  const jit = opts.jitter == null ? 0.18 : opts.jitter;
+  // Schräg liegender Rücken: die Grundlinie kippt über die Breite
+  const tilt = opts.tilt || 0;
   // Gipfel gleichmäßig verteilt, dann versetzt – vermeidet Klumpen
   for (let i = 0; i < count; i++) {
     const slot = (i + 0.5) / count;
     const asym = random(0.55, 1.45);   // Flanken ungleich lang
     peaks.push({
-      x: W * (slot + random(-0.18, 0.18) / count),
+      x: W * (slot + random(-jit, jit) / count),
       h: opts.peakH * random(0.55, 1.0),
       w: opts.peakW * random(0.7, 1.25),
       asym: asym,
@@ -61,7 +65,7 @@ function makeRidge(W, opts) {
   const off = random(1000);
   return function (x) {
     const n = Poster.fbm(x * opts.freq + off, off * 0.31, 4, 2.1, 0.5);
-    let y = opts.baseY - (n - 0.45) * 2 * opts.amp;
+    let y = opts.baseY - (n - 0.45) * 2 * opts.amp + (x / W - 0.5) * tilt;
     // Feinrelief: bricht glatte Kanten auf
     y -= (Poster.fbm(x * opts.freq * 4.3 + off * 1.7, off * 0.9, 3, 2.2, 0.5) - 0.5)
          * opts.amp * 0.5;
@@ -202,23 +206,57 @@ function generate(W, H) {
   fogAt[floor(random(2, 5))] = true;
   if (random() < 0.6) fogAt[floor(random(5, n - 1))] = true;
 
+  // Ebenenabstände: hinten wie bisher, in der unteren Hälfte mit Rauschen
+  // aufgelockert, sonst stapeln sich die Kämme in gleichen Schritten.
+  // noise() verbraucht keine Zufallszahlen, deshalb bleiben die oberen Kämme
+  // und die Sonne unverändert.
+  const spanY = frontY - rearY;
+  const bases = [];
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
-    const baseY = rearY + (frontY - rearY) * Math.pow(t, 1.35);
-    const prof = makeRidge(W, {
-      baseY: baseY,
-      amp: lerp(58, 34, t) * random(0.85, 1.15),
-      freq: lerp(0.0042, 0.0017, t),
-      peakCount: floor(random(2, 5)),
-      peakH: lerp(150, 62, Math.pow(t, 0.8)) * random(0.85, 1.15),
-      peakW: lerp(105, 230, t) * random(0.8, 1.2),
-    });
+    let v = Math.pow(t, 1.35);
+    if (t > 0.5) v += (noise(i * 0.83 + 21.3, 8.4) - 0.5) * 0.26 * (t - 0.5) * 2;
+    bases.push(rearY + spanY * v);
+  }
+  // Mindestabstand, damit sich zwei Kämme nicht überholen
+  for (let i = 1; i < n; i++) {
+    bases[i] = Math.min(Math.max(bases[i], bases[i - 1] + spanY * 0.045),
+                        frontY + spanY * 0.12);
+  }
+
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const baseY = bases[i];
+    const front = t > 0.5;
+    const near = Math.pow(constrain((t - 0.5) / 0.5, 0, 1), 1.2);  // 0 Mitte, 1 vorn
+    // Eine der vorderen Ebenen wird ein schräg liegender Rücken. Ein flaches
+    // Plateau wäre hier falsch: es liest sich als Streifen quer durchs Bild.
+    const slanted = front && noise(i * 2.9 + 61.7, 3.3) > 0.55;
+
+    let amp = lerp(58, 34, t) * random(0.85, 1.15);
+    let freq = lerp(0.0042, 0.0017, t);
+    let peakCount = floor(random(2, 5));
+    let peakH = lerp(150, 62, Math.pow(t, 0.8)) * random(0.85, 1.15);
+    let peakW = lerp(105, 230, t) * random(0.8, 1.2);
+    let jitter = 0.18, tilt = 0;
+    if (front) {
+      // Vorne ist näher, also mehr Relief statt weniger. Jede Ebene behält
+      // zwei bis drei klare Höcker, die Abstände werden unruhiger.
+      amp *= random(0.95, 1.5) * (1 + near * 0.45);
+      peakH *= (1 + near * 0.60) * random(0.9, 1.25);
+      peakCount = floor(random(2, 4));
+      peakW *= random(0.70, 1.0);
+      jitter = 0.42;
+      if (slanted) { tilt = random(70, 130) * (random() < 0.5 ? -1 : 1); peakW *= 1.35; }
+    }
+    const prof = makeRidge(W, { baseY, amp, freq, peakCount, peakH, peakW, jitter, tilt });
 
     noStroke();
     // Reine Tinte bleibt dem Vordergrund vorbehalten, sonst laufen die
     // vorderen Kämme zu früh zusammen.
-    fill(Poster.atmos(PAL.haze, PAL.ink,
-         Math.pow(t, 1.12) * 0.86 + random(-0.03, 0.03)));
+    let shade = Math.pow(t, 1.12) * 0.86 + random(-0.03, 0.03);
+    if (front) shade += near * 0.08;
+    fill(Poster.atmos(PAL.haze, PAL.ink, shade));
     ridgeShape(W, H, prof);
 
     // Schneelicht nur auf den hohen, hinteren Kämmen
@@ -234,36 +272,26 @@ function generate(W, H) {
   // Vordergrund: ruhigste und dunkelste Fläche
   // Kein flaches Band: der Vordergrund bekommt selbst Relief, sonst liest er
   // sich als Wasserlinie.
-  const fgY = H * random(0.83, 0.88);
+  // Hoher, dunkler Vordergrundkamm: nimmt gut ein Sechstel der Höhe ein und
+  // hat eigene Kuppen, damit er nicht als Balken liest.
+  const fgY = H * random(0.82, 0.87);
   const fgProf = makeRidge(W, {
     baseY: fgY,
-    amp: 34,
-    freq: 0.0016,
-    peakCount: 2,
-    peakH: 64,
-    peakW: 280,
+    amp: 46,
+    freq: 0.0018,
+    peakCount: floor(random(2, 4)),
+    peakH: 115,
+    peakW: 260,
+    jitter: 0.34,
   });
   noStroke();
   fill(PAL.ink);
   ridgeShape(W, H, fgProf, 3);
 
-  // Ein bis drei angedeutete Grate im Vordergrund, jeweils nur auf einem
-  // Ausschnitt der Breite – ganz durchlaufende Linien wirken wie Höhenlinien.
-  const crestCount = floor(random(1, 4));
-  for (let k = 0; k < crestCount; k++) {
-    const dy = 26 + k * random(26, 44);
-    const len = W * random(0.3, 0.65);
-    const x0 = random(-W * 0.1, W - len * 0.6);
-    stroke(Poster.rgba(PAL.haze, 26 - k * 5));
-    strokeWeight(1.2);
-    noFill();
-    beginShape();
-    for (let x = x0; x <= x0 + len; x += 4) {
-      vertex(x, fgProf(x) + dy + Poster.fbm(x * 0.004 + k * 13, k * 5, 3, 2, 0.5) * 14);
-    }
-    endShape();
-  }
-  noStroke();
+  // Früher lagen hier ein bis drei angedeutete Grate als helle Linien. Sie
+  // setzten hart ein und endeten hart und lasen sich deshalb als Kratzer im
+  // schwarzen Vordergrund, nicht als Relief. Der Vordergrund bleibt jetzt die
+  // ruhigste und dunkelste Fläche; sein Relief steckt allein in der Silhouette.
 
   Poster.vignette(W, H, { strength: 26, color: PAL.ink, steps: 34 });
   Poster.grain(W, H, { alpha: 16, density: 0.22, size: 1.2 });

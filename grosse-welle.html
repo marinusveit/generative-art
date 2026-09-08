@@ -107,6 +107,49 @@ function roughen(path, amp, freq, nz) {
   return out;
 }
 
+/**
+ * Gleitendes Mittel über den Pfad, Enden bleiben liegen. Nimmt Knicke aus der
+ * Kontur, ohne die Grundform zu verändern.
+ */
+function smoothPath(path, passes, radius) {
+  let cur = path;
+  const R = radius || 2;
+  for (let p = 0; p < (passes || 1); p++) {
+    const out = [];
+    for (let i = 0; i < cur.length; i++) {
+      const r = Math.min(R, i, cur.length - 1 - i);
+      if (r <= 0) { out.push(cur[i]); continue; }
+      let sx = 0, sy = 0, n = 0;
+      for (let k = -r; k <= r; k++) { sx += cur[i + k].x; sy += cur[i + k].y; n++; }
+      out.push({ x: sx / n, y: sy / n, a: cur[i].a });
+    }
+    cur = out;
+  }
+  return cur;
+}
+
+/**
+ * Fächer heller Linien parallel zu einer Kontur: Abstand wächst nach innen,
+ * am Anfang (Kamm) liegen die Linien also dichter beieinander.
+ */
+function contourFan(path, opts) {
+  let d = opts.start;
+  const n = opts.lines;
+  for (let j = 1; j <= n; j++) {
+    const u = n === 1 ? 0 : (j - 1) / (n - 1);
+    stroke(Poster.rgba(PAL.foam, opts.alpha * Math.pow(1 - u, opts.fade) + opts.floor));
+    strokeWeight(opts.weight * (1 - u * 0.62) + opts.weight * 0.3);
+    // Schwelle wächst nur mäßig: sonst zerfallen die inneren Linien in
+    // richtungslose Stummel statt in lange, ruhige Züge.
+    const thresh = lerp(opts.gap, opts.gapMax, u);
+    offsetRuns(path, d).forEach(r => {
+      if (r.length < opts.minRun) return;
+      brokenLine(r, thresh, opts.nz + j * 5.1, opts.freq, opts.minSeg);
+    });
+    d += opts.step * (1 + u * opts.grow);
+  }
+}
+
 /** Pfad um d nach innen versetzen. */
 function offsetPath(path, d) {
   const out = [];
@@ -161,8 +204,9 @@ function clipTo(path) {
 function unclip() { drawingContext.restore(); }
 
 /** Linie mit Lücken: zeichnet zusammenhängende Abschnitte über der Schwelle. */
-function brokenLine(path, thresh, nz, freq) {
+function brokenLine(path, thresh, nz, freq, minRun) {
   const f = freq || 0.018;
+  const m = minRun || 3;
   let run = null;
   for (let i = 0; i < path.length; i++) {
     const v = noise(nz + i * f, nz * 0.31);
@@ -170,11 +214,11 @@ function brokenLine(path, thresh, nz, freq) {
       if (!run) run = [];
       run.push(path[i]);
     } else if (run) {
-      if (run.length > 3) polyShape(run, false);
+      if (run.length > m) polyShape(run, false);
       run = null;
     }
   }
-  if (run && run.length > 3) polyShape(run, false);
+  if (run && run.length > m) polyShape(run, false);
 }
 
 // ---------- Schaum ----------
@@ -221,6 +265,12 @@ function foamClaw(px, py, ang0, len, wid, curl) {
   endShape(CLOSE);
 }
 
+// Wie weit eine Schaumklaue von der Außennormalen abweichen darf: am Ansatz
+// gut 70 Grad, am Ende der Krümmung knapp 100 Grad. Darüber hinaus würde sie
+// in den Wellenkörper zeigen.
+const MAX_CLAW_DEV = 1.25;
+const MAX_CLAW_END = 1.72;
+
 /** Winkeldifferenz auf (-PI, PI]. */
 function angDiff(target, a) {
   let d = target - a;
@@ -232,8 +282,14 @@ function angDiff(target, a) {
 /**
  * Klauen und Spritzer entlang eines Kantenabschnitts.
  * unit = Grundgröße, scale0/scale1 = Größenverlauf über das Fenster i0..i1.
+ * opts.reach/opts.spread begrenzen den Wurf der Spritzer, opts.gate lässt sie
+ * nur dort zu, wo die Kante tatsächlich einen Schaumkamm trägt.
  */
-function foamEdge(path, i0, i1, count, scale0, scale1, sprayCount, unit, outline) {
+function foamEdge(path, i0, i1, count, scale0, scale1, sprayCount, unit, outline, opts) {
+  const o = opts || {};
+  const reach = o.reach == null ? 4.5 : o.reach;
+  const spread = o.spread == null ? 2.0 : o.spread;
+  const gate = o.gate || null;
   for (let c = 0; c < count; c++) {
     // über die ganze Kante verteilt, Position bewusst unregelmäßig
     const u = constrain((c + random(-0.4, 1.4)) / count, 0, 1);
@@ -248,14 +304,24 @@ function foamEdge(path, i0, i1, count, scale0, scale1, sprayCount, unit, outline
     // Außennormale mit der Vorwärtsrichtung mischen
     const angN = Math.atan2(ny, nx);
     const angF = Math.atan2(0.85, 1.0);
-    const ang = angN + angDiff(angF, angN) * 0.55 + random(-0.4, 0.4);
-    const curl = angDiff(HALF_PI, ang) * random(0.7, 1.15);
+    // Richtung und Krümmung bleiben in einem Fenster um die Außennormale.
+    // Ohne diese Schranke zeigte eine Klaue am Kammende als langer Dorn in
+    // den dunklen Wellenkörper hinein.
+    let dev = angDiff(angF, angN) * 0.55 + random(-0.4, 0.4);
+    dev = constrain(dev, -MAX_CLAW_DEV, MAX_CLAW_DEV);
+    const ang = angN + dev;
+    let curl = angDiff(HALF_PI, ang) * random(0.7, 1.15);
+    const devEnd = constrain(dev + curl, -MAX_CLAW_END, MAX_CLAW_END);
+    curl = devEnd - dev;
+    // Am Anfang und Ende des Fensters kürzer, damit dort kein Stachel steht
+    const taper = 0.45 + 0.55 * Math.min(1, Math.min(u, 1 - u) / 0.12);
     // drei Sorten: langer Finger, kurzer Stummel, Tropfen
     const kind = random(1);
     let len, wid;
     if (kind < 0.5) { len = sc * random(2.6, 4.2); wid = sc * random(0.46, 0.66); }
     else if (kind < 0.85) { len = sc * random(1.5, 2.5); wid = sc * random(0.6, 0.9); }
     else { len = sc * random(0.8, 1.4); wid = sc * random(0.75, 1.1); }
+    len *= taper;
     fill(PAL.foam);
     if (outline && sc > unit * 0.4) {
       stroke(Poster.rgba(PAL.prussian, 110));
@@ -272,11 +338,12 @@ function foamEdge(path, i0, i1, count, scale0, scale1, sprayCount, unit, outline
     const i = Math.round(lerp(i0, i1, u));
     const p = path[i];
     if (!p) continue;
+    if (gate && !gate(i)) continue;
     const t = tangentAt(path, i);
     const n = innerNormal(path, i);
     const sc = lerp(scale0, scale1, u) * unit;
-    const d = Math.pow(random(1), 2.1) * sc * 4.5;
-    const off = random(-1, 1) * sc * 2.0;
+    const d = Math.pow(random(1), 2.1) * sc * reach;
+    const off = random(-1, 1) * sc * spread;
     const r = Math.pow(random(1), 2.0) * sc * 0.42 + sc * 0.07;
     fill(Poster.rgba(PAL.foam, random(170, 255)));
     circle(p.x - n.x * d + t.x * off, p.y - n.y * d + t.y * off, r * 2);
@@ -380,8 +447,14 @@ function drawBand(W, H, band) {
   noStroke();
 
   if (band.claws > 0) {
+    // Spritzer nur dort, wo die Schaumkante tatsächlich sichtbar ist, und mit
+    // kurzem Wurf: sonst schwimmen einzelne Punkte im offenen Wasser.
+    const fnz = band.nz + 17.3;
     foamEdge(pts, 0, pts.length - 1, band.claws, 1.0, 1.0,
-             Math.round(band.claws * 2.2), band.unit, false);
+             Math.round(band.claws * 2.2), band.unit, false, {
+               reach: 1.3, spread: 0.7,
+               gate: i => noise(fnz + i * 0.013, fnz * 0.31) > 0.30,
+             });
   }
   return pts;
 }
@@ -445,8 +518,11 @@ function buildWave(W, H) {
 }
 
 function drawWave(W, H, w) {
-  const edgePath = roughen(displace(spline(w.edge, 14), 91.3, 0.026), H * 0.009, 0.13, 51.9);
-  const backPath = displace(spline(w.back, 14), 133.7, 0.030);
+  // Höhere Auflösung plus Glättung: die Kontur bleibt lebendig, bekommt aber
+  // keine Knicke mehr an den Stützpunkten (früher sichtbar bei Seed 42).
+  const edgePath = smoothPath(
+    roughen(displace(spline(w.edge, 18), 91.3, 0.020), H * 0.008, 0.10, 51.9), 2, 2);
+  const backPath = smoothPath(displace(spline(w.back, 18), 133.7, 0.023), 1, 2);
   const poly = edgePath.concat(backPath);
   const N = edgePath.length;
 
@@ -471,33 +547,28 @@ function drawWave(W, H, w) {
   strokeWeight(H * 0.022);
   offsetRuns(edgePath, H * 0.056).forEach(r => polyShape(r, false));
 
-  // Schraffur parallel zum Kamm; nur im Körper, nicht in der dünnen Lippe
-  const body = edgePath.slice(0, Math.round(N * 0.66));
-  const lines = 7;
-  for (let j = 1; j <= lines; j++) {
-    const d = H * (0.075 + j * 0.034);
-    stroke(Poster.rgba(PAL.foam, 140 * Math.pow(1 - (j - 1) / lines, 1.15) + 16));
-    strokeWeight(H * 0.0038 * (1 - (j - 1) / (lines + 2)) + H * 0.0012);
-    offsetRuns(body, d).forEach(r => brokenLine(r, 0.28 + 0.05 * j, 200 + j * 5.1, 0.013));
-  }
-  // Tiefe Züge im Rücken, damit die große Fläche nicht leer wirkt
-  const backSlope = edgePath.slice(0, Math.round(N * 0.46));
-  for (let j = 0; j < 3; j++) {
-    stroke(Poster.rgba(PAL.foam, 60 - j * 12));
-    strokeWeight(H * 0.0022);
-    offsetRuns(backSlope, H * (0.34 + j * 0.075))
-      .forEach(r => brokenLine(r, 0.34, 501.3 + j * 6.7, 0.012));
-  }
-  // Schraffur entlang der Vorderflanke, folgt der unteren Kontur
+  // Innenlinien des Wellenrückens: ein einziger Fächer parallel zur Außen-
+  // kontur, am Kamm dicht, nach innen weiter und schwächer werdend. Die
+  // früheren tiefen Einzelzüge liefen quer zur Form und sind entfallen.
+  const body = edgePath.slice(0, Math.round(N * 0.70));
+  contourFan(body, {
+    lines: 10, start: H * 0.062, step: H * 0.030, grow: 1.9,
+    alpha: 150, floor: 14, fade: 1.25, weight: H * 0.0034,
+    gap: 0.20, gapMax: 0.44, nz: 200, freq: 0.009, minRun: 20, minSeg: 16,
+  });
+  // Vorderwelle rechts unten: dieselben Strömungslinien folgen ihrem Rücken.
+  const flank = backPath.slice(Math.round(backPath.length * 0.34),
+                               Math.round(backPath.length * 0.94));
+  contourFan(flank, {
+    lines: 9, start: H * 0.020, step: H * 0.026, grow: 1.7,
+    alpha: 104, floor: 12, fade: 1.05, weight: H * 0.0028,
+    gap: 0.24, gapMax: 0.46, nz: 320, freq: 0.010, minRun: 18, minSeg: 14,
+  });
+  unclip();
+
+  // Ausschnitt der Vorderflanke, an dem der Schaum sitzt
   const face = backPath.slice(Math.round(backPath.length * 0.40),
                               Math.round(backPath.length * 0.80));
-  for (let j = 1; j <= 3; j++) {
-    stroke(Poster.rgba(PAL.foam, 62 - j * 14));
-    strokeWeight(H * 0.0018);
-    offsetRuns(face, H * (0.018 + j * 0.034))
-      .forEach(r => brokenLine(r, 0.42, 320 + j * 8.3, 0.016));
-  }
-  unclip();
 
   // Schaumband entlang Kamm und Überhangkante
   const i0 = Math.round(N * 0.40);
@@ -522,10 +593,10 @@ function drawWave(W, H, w) {
   noFill();
   stroke(Poster.rgba(PAL.foam, 210));
   strokeWeight(H * 0.0034);
-  brokenLine(face, 0.34, 77.7, 0.016);
+  brokenLine(face, 0.34, 77.7, 0.012);
   noStroke();
   foamEdge(face, Math.round(face.length * 0.10), face.length - 4,
-           9, 0.8, 0.45, 22, H * 0.016, false);
+           9, 0.8, 0.45, 22, H * 0.016, false, { reach: 2.2, spread: 1.1 });
   return edgePath;
 }
 

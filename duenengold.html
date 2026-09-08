@@ -36,11 +36,45 @@ function duneHeight(x, W, baseline, rise, center, offset) {
     + (Poster.fbm(u * 3, offset, 3) - 0.5) * 40;
 }
 
+// Drei bis fünf Punkte auf dem Kamm, jeder mit einem langen, auslaufenden
+// Schatten von der Sonne weg. Der Zug steht im linken Drittel und wandert beim
+// Neuwürfeln nur innerhalb dieses Fensters.
+function drawCaravan(W, crest, sunX) {
+  const n = floor(random(3, 6));
+  const x0 = W * random(0.28, 0.36);
+  const gap = random(19, 27);
+  const dir = x0 < sunX ? -1 : 1;
+  // Schatten deutlich steiler als der Kamm, sonst verschmelzen sie mit ihm
+  const len = random(46, 62);
+  const drop = len * 0.78;
+  for (let i = 0; i < n; i++) {
+    const x = x0 + i * gap + (noise(i * 1.7 + 4.4) - 0.5) * 6;
+    const y = crest(x);
+    const r = random(5.4, 6.8);
+    noFill();
+    strokeCap(ROUND);
+    const steps = 12;
+    for (let k = 0; k < steps; k++) {
+      const t0 = k / steps, t1 = (k + 1) / steps;
+      stroke(Poster.rgba(PAL.ink, 100 * Math.pow(1 - t0, 1.4)));
+      strokeWeight(lerp(r * 0.80, r * 0.16, t0));
+      line(x + dir * len * t0, y + drop * t0 + r * 0.3,
+           x + dir * len * t1, y + drop * t1 + r * 0.3);
+    }
+    noStroke();
+    fill(Poster.rgba(PAL.ink, 210));
+    ellipse(x, y - r * 0.35, r * 0.9, r * 1.25);
+  }
+  noStroke();
+}
+
 function generate(W, H) {
   background(PAL.paper);
   noStroke();
-  fill(PAL.haze);
-  circle(W * random(0.64, 0.70), H * random(0.24, 0.28), 136);
+  // Scheibe ohne Glow, aber eine Spur satter als der Dunst
+  fill(lerpColor(color(PAL.haze), color(PAL.sand), 0.42));
+  const sunX = W * random(0.64, 0.70), sunY = H * random(0.24, 0.28);
+  circle(sunX, sunY, 136);
   const colors = [PAL.haze, PAL.sand, PAL.clay, PAL.ink];
   const drift = random(-0.05, 0.05);
   for (let layer = 0; layer < 4; layer++) {
@@ -86,6 +120,9 @@ function generate(W, H) {
     beginShape();
     for (let x = 0; x <= W; x += 4) vertex(x, crest(x) + 1);
     endShape();
+
+    // Blickfang: die Karawane sitzt auf dem Kamm der mittleren Düne
+    if (layer === 1) drawCaravan(W, crest, sunX);
   }
   Poster.paperFibers(W, H, { alpha: 7, cell: 6 });
   Poster.grain(W, H, { alpha: 19 });
