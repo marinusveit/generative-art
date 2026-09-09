@@ -31,7 +31,6 @@ const PAL = {
   prussian: '#1d3b5e',  // Preußischblau
   indigo:   '#12213a',  // Indigo dunkel
   mid:      '#3a6b95',  // Mittelblau
-  rose:     '#e6cfc4',  // Hauch Rosé
 };
 
 function setup() {
@@ -228,7 +227,7 @@ function foamRibbon(path, i0, i1, w0, w1, nz) {
   const upper = [], lower = [];
   for (let i = i0; i <= i1; i++) {
     const u = (i - i0) / Math.max(1, i1 - i0);
-    const w = lerp(w0, w1, u) * (0.45 + noise(nz + i * 0.06) * 1.2);
+    const w = lerp(w0, w1, u) * (0.45 + noise(nz + i * 0.06) * 1.2) * Math.min(1, u * 12, (1 - u) * 16);
     const n = innerNormal(path, i);
     upper.push(path[i]);
     lower.push({ x: path[i].x + n.x * w, y: path[i].y + n.y * w });
@@ -239,30 +238,37 @@ function foamRibbon(path, i0, i1, w0, w1, nz) {
   endShape(CLOSE);
 }
 
-/** Eine tropfenförmige Schaumklaue: greift vom Kamm nach vorne-unten. */
-function foamClaw(px, py, ang0, len, wid, curl) {
-  const M = 11;
+/** Verzweigter Schaumfinger mit schmaler, unregelmäßiger Wassermembran. */
+function foamClaw(px, py, angle, len, width, curl, depth = 0) {
   const spine = [];
-  let x = px, y = py, a = ang0;
-  for (let k = 0; k <= M; k++) {
-    const u = k / M;
-    // dick im ersten Drittel, spitz auslaufend
-    const w = wid * Math.pow(1 - u, 0.55) * (0.5 + 0.5 * Math.sin(Math.PI * Math.pow(u, 0.75)));
-    spine.push({ x: x, y: y, a: a, w: w });
-    a = ang0 + curl * Math.pow((k + 1) / M, 1.5);
-    x += Math.cos(a) * len / M;
-    y += Math.sin(a) * len / M;
+  const steps = 18;
+  const nz = random(1000);
+  let x = px, y = py;
+  for (let k = 0; k <= steps; k++) {
+    const u = k / steps;
+    const a = angle + curl * u * u + (noise(nz + u * 3) - 0.5) * 0.25;
+    const w = width * (0.10 + 0.90 * Math.pow(1 - u, 0.65)) * (0.8 + noise(nz, u * 5) * 0.5);
+    spine.push({ x, y, a, w });
+    x += Math.cos(a) * len / steps;
+    y += Math.sin(a) * len / steps;
   }
+  noStroke();
   beginShape();
-  for (let k = 0; k <= M; k++) {
-    const s = spine[k];
-    vertex(s.x - Math.sin(s.a) * s.w * 0.5, s.y + Math.cos(s.a) * s.w * 0.5);
-  }
-  for (let k = M; k >= 0; k--) {
-    const s = spine[k];
-    vertex(s.x + Math.sin(s.a) * s.w * 0.5, s.y - Math.cos(s.a) * s.w * 0.5);
+  for (const p of spine) vertex(p.x - Math.sin(p.a) * p.w / 2, p.y + Math.cos(p.a) * p.w / 2);
+  for (let k = spine.length - 1; k >= 0; k--) {
+    const p = spine[k];
+    vertex(p.x + Math.sin(p.a) * p.w / 2, p.y - Math.cos(p.a) * p.w / 2);
   }
   endShape(CLOSE);
+  if (depth > 1 || len < 11) return;
+  // Seitenarme teilen sich erst im Flug; die Zwischenräume bleiben offen.
+  const branches = depth === 0 ? 3 : 1;
+  for (let j = 0; j < branches; j++) {
+    const p = spine[Math.floor(steps * random(0.28, 0.73))];
+    const side = j % 2 === 0 ? -1 : 1;
+    foamClaw(p.x, p.y, p.a + side * random(0.42, 0.82),
+             len * random(0.22, 0.43), p.w * 0.65, curl * 0.6 + side * 0.25, depth + 1);
+  }
 }
 
 // Wie weit eine Schaumklaue von der Außennormalen abweichen darf: am Ansatz
@@ -318,9 +324,9 @@ function foamEdge(path, i0, i1, count, scale0, scale1, sprayCount, unit, outline
     // drei Sorten: langer Finger, kurzer Stummel, Tropfen
     const kind = random(1);
     let len, wid;
-    if (kind < 0.5) { len = sc * random(2.6, 4.2); wid = sc * random(0.46, 0.66); }
-    else if (kind < 0.85) { len = sc * random(1.5, 2.5); wid = sc * random(0.6, 0.9); }
-    else { len = sc * random(0.8, 1.4); wid = sc * random(0.75, 1.1); }
+    if (kind < 0.5) { len = sc * random(2.2, 3.3); wid = sc * random(0.43, 0.60); }
+    else if (kind < 0.85) { len = sc * random(1.5, 2.5); wid = sc * random(0.45, 0.66); }
+    else { len = sc * random(0.8, 1.4); wid = sc * random(0.35, 0.60); }
     len *= taper;
     fill(PAL.foam);
     if (outline && sc > unit * 0.4) {
@@ -344,9 +350,12 @@ function foamEdge(path, i0, i1, count, scale0, scale1, sprayCount, unit, outline
     const sc = lerp(scale0, scale1, u) * unit;
     const d = Math.pow(random(1), 2.1) * sc * reach;
     const off = random(-1, 1) * sc * spread;
-    const r = Math.pow(random(1), 2.0) * sc * 0.42 + sc * 0.07;
+    const r = Math.pow(random(1), 2.0) * sc * 0.19 + sc * 0.035;
     fill(Poster.rgba(PAL.foam, random(170, 255)));
-    circle(p.x - n.x * d + t.x * off, p.y - n.y * d + t.y * off, r * 2);
+    const x = p.x - n.x * d + t.x * off;
+    const y = p.y - n.y * d + t.y * off;
+    // Kleine längliche Fetzen folgen der Flugrichtung des brechenden Kamms.
+    foamClaw(x, y, Math.atan2(-n.y, -n.x) + 0.4, r * random(2, 4), r, 0.45, 2);
   }
 }
 
@@ -415,7 +424,9 @@ function drawBand(W, H, band) {
   for (let x = -W * 0.06; x <= W * 1.06; x += step) {
     let v = Poster.fbm(x * band.freq + band.nz, band.nz * 0.7, 4);
     v = Math.pow(constrain(v, 0, 1), band.sharp);
-    let y = band.base - (v - 0.42) * band.amp;
+    const swell = Math.exp(-Math.pow((x / W - band.peak) / band.span, 2));
+    let y = band.base - (v - 0.42) * band.amp - swell * band.amp * 0.9;
+    y += (x / W - 0.5) * band.slope;
     y -= (noise(x * band.freq * 3.1 + band.nz, 5.5) - 0.5) * band.amp * 0.22;
     pts.push({ x: x, y: y });
   }
@@ -435,7 +446,8 @@ function drawBand(W, H, band) {
     const d = band.hatch * j * (1 + j * 0.18);
     stroke(Poster.rgba(PAL.foam, 130 * Math.pow(1 - (j - 1) / band.lines, 1.1) + 20));
     strokeWeight(band.weight * (1 - (j - 1) / (band.lines + 2)) * 0.85 + band.weight * 0.25);
-    brokenLine(offsetPath(pts, d), 0.30 + 0.085 * j, band.nz + j * 3.7, 0.016);
+    offsetRuns(smoothPath(pts, 3, 3), d).forEach(run =>
+      brokenLine(run, 0.42 + 0.055 * j, band.nz + j * 3.7, 0.021));
   }
   unclip();
 
@@ -443,7 +455,7 @@ function drawBand(W, H, band) {
   noFill();
   stroke(PAL.foam);
   strokeWeight(band.weight * 1.6);
-  brokenLine(pts, 0.24, band.nz + 17.3, 0.013);
+  brokenLine(pts, 0.40, band.nz + 17.3, 0.019);
   noStroke();
 
   if (band.claws > 0) {
@@ -501,11 +513,12 @@ function buildWave(W, H) {
   ];
   // Unterseite der Lippe zurück in die Höhlung, dann Vorderflanke nach unten
   const back = [
-    f(cx + 0.268 * rr, cy + 0.248, 3),
-    f(cx + 0.185 * rr, cy + 0.235, 4),
-    f(cx + 0.118 * rr, cy + 0.190, 3),
-    f(cx + 0.100 * rr, cy + 0.262, 3),
-    f(cx + 0.112 * rr, cy + 0.345, 3),
+    f(cx + 0.264 * rr, cy + 0.239, 2),
+    f(cx + 0.245 * rr, cy + 0.173, 3),
+    f(cx + 0.197 * rr, cy + 0.133, 3),
+    f(cx + 0.134 * rr, cy + 0.161, 3),
+    f(cx + 0.106 * rr, cy + 0.244, 2),
+    f(cx + 0.123 * rr, cy + 0.342, 3),
     f(cx + 0.180 * rr, cy + 0.408, 3),
     f(cx + 0.300 * rr, cy + 0.462, 3),
     f(cx + 0.450 * rr, cy + 0.520, 2),
@@ -547,20 +560,28 @@ function drawWave(W, H, w) {
   strokeWeight(H * 0.022);
   offsetRuns(edgePath, H * 0.056).forEach(r => polyShape(r, false));
 
-  // Innenlinien des Wellenrückens: ein einziger Fächer parallel zur Außen-
-  // kontur, am Kamm dicht, nach innen weiter und schwächer werdend. Die
-  // früheren tiefen Einzelzüge liefen quer zur Form und sind entfallen.
-  const body = edgePath.slice(0, Math.round(N * 0.70));
-  contourFan(body, {
-    lines: 10, start: H * 0.062, step: H * 0.030, grow: 1.9,
-    alpha: 150, floor: 14, fade: 1.25, weight: H * 0.0034,
-    gap: 0.20, gapMax: 0.44, nz: 200, freq: 0.009, minRun: 20, minSeg: 16,
-  });
+  // Eigene Strömungskurven vermeiden die Schleifen tiefer Normalversätze.
+  noFill();
+  const crest = w.edge[7], lip = w.edge[12];
+  for (let j = 0; j < 13; j++) {
+    const u = j / 12;
+    const flow = spline([
+      { x: W * (-0.07 + u * 0.22), y: H * 1.06 },
+      { x: W * (0.11 + u * 0.12), y: H * 0.73 },
+      { x: crest.x - W * (0.06 - u * 0.025), y: crest.y + H * (0.14 + u * 0.19) },
+      { x: crest.x + W * (0.04 + u * 0.05), y: crest.y + H * (0.045 + u * 0.19) },
+      { x: crest.x + W * 0.20, y: crest.y + H * (0.075 + u * 0.17) },
+      { x: lip.x - W * 0.009, y: lip.y + H * (0.008 + u * 0.16) },
+    ], 32);
+    stroke(Poster.rgba(j % 4 === 0 ? PAL.mid : PAL.foam, 165 - u * 95));
+    strokeWeight(j % 4 === 0 ? H * 0.005 : H * (0.0019 - u * 0.0007));
+    brokenLine(flow, 0.19 + u * 0.12, 200 + j * 6.3, 0.009, 20);
+  }
   // Vorderwelle rechts unten: dieselben Strömungslinien folgen ihrem Rücken.
-  const flank = backPath.slice(Math.round(backPath.length * 0.34),
+  const flank = backPath.slice(Math.round(backPath.length * 0.42),
                                Math.round(backPath.length * 0.94));
   contourFan(flank, {
-    lines: 9, start: H * 0.020, step: H * 0.026, grow: 1.7,
+    lines: 6, start: H * 0.020, step: H * 0.026, grow: 1.7,
     alpha: 104, floor: 12, fade: 1.05, weight: H * 0.0028,
     gap: 0.24, gapMax: 0.46, nz: 320, freq: 0.010, minRun: 18, minSeg: 14,
   });
@@ -575,15 +596,15 @@ function drawWave(W, H, w) {
   const i1 = N - 4;
   noStroke();
   fill(PAL.foam);
-  foamRibbon(edgePath, i0, i1, H * 0.034, H * 0.017, 61.7);
+  foamRibbon(edgePath, i0, i1, H * 0.030, H * 0.022, 61.7);
   stroke(Poster.rgba(PAL.prussian, 55));
   strokeWeight(H * 0.0016);
   noFill();
   polyShape(offsetPath(edgePath, H * 0.014).slice(i0, i1), false);
 
   // Klauen: groß am Kamm, kleiner zur Lippenspitze
-  const claws = Math.round(random(24, 38));
-  foamEdge(edgePath, i0, i1, claws, 1.0, 0.62, Math.round(claws * 2.6), H * 0.026, true);
+  const claws = Math.round(random(30, 40));
+  foamEdge(edgePath, i0, i1, claws, 1.0, 0.62, Math.round(claws * 1.8), H * 0.024, true);
   foamEdge(edgePath, Math.round(N * 0.44), Math.round(N * 0.62), 6, 1.3, 0.95,
            12, H * 0.026, true);
   // Büschel an der Lippenspitze
@@ -620,7 +641,9 @@ function generate(W, H) {
     const t = N === 1 ? 1 : k / (N - 1);
     const pts = drawBand(W, H, {
       base: lerp(horizon + H * 0.012, H * 0.86, Math.pow(t, 1.75)),
-      amp: lerp(H * 0.012, H * 0.10, Math.pow(t, 1.5)),
+      amp: lerp(H * 0.014, H * 0.13, Math.pow(t, 1.5)),
+      peak: random(0.65, 1.05), span: random(0.12, 0.30),
+      slope: random(-0.04, 0.04) * H * t,
       freq: lerp(0.020, 0.0055, t),
       sharp: lerp(1.0, 1.6, t),
       col: lerpColor(light, color(PAL.prussian), Math.pow(t, 0.85)),
