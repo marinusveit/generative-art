@@ -74,3 +74,7 @@ Skalierungsfaktor `s` an jeder Zeichenoperation.
 - `*.png`, `shots/`, `node_modules/` und `HANDOVER*.md` sind gitignored. Einzige
   npm-Abhängigkeit ist Playwright; kein Lockfile-Wechsel.
 - Screenshots nicht committen, Bilder entstehen reproduzierbar aus Seed und Datei.
+- Nebelwald: Fichten aus einzelnen, unregelmäßig verzweigten Ästen aufbauen. Keine
+  geschlossene Dreiecksfüllung und keine parallelen, beidseitig gleichen Astetagen;
+  Kronenlücken und hängende Nadelzweige auch am großen Rahmenbaum prüfen
+  (Motivfeedback vom 08.09.2026).
