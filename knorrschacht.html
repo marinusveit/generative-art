@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Knorrschacht – Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Knorrschacht</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Knorrschacht – Halbschnitt durch die Erde bei Miesbach: oben Tageslicht mit
+// Fichtensaum, Fördergerüst und Leitungsmast, unten gefaltete Pechkohleflöze.
+// Der goldene Faden ist die Fernübertragung von 1882 nach München.
+// ============================================================
+
+const PAL = {
+  paper: '#f4ecd8',   // helles Papier, Himmel und Wiese
+  ocher: '#cf9a4e',   // Sand- und Mergelschichten
+  terra: '#a95a3c',   // Ton- und Eisenschichten, Konturen
+  coal:  '#17130f',   // Pechkohle, Schacht und Strecken
+  gold:  '#e2b451',   // Stromleitung
+};
+
+const XSTEP = 5;      // Stützstellen der Schichtkurven in logischen Einheiten
+
+let XS, GROUND, MEADOW, BEDS, SEAMS, SHAFT, MAST, HOUSE, FOLD, SWELL;
+
+function setup() {
+  Poster.init({ name: 'knorrschacht', aspect: 3 / 4, generate: generate });
+}
+
+// W, H sind logische Maße (900 × 1200).
+function generate(W, H) {
+  // Der erste random()-Wert liegt bei kleinen Seeds dicht beieinander;
+  // ein paar Leerzüge lösen die Positionen voneinander.
+  for (let i = 0; i < 12; i++) random();
+
+  background(PAL.paper);
+  buildScene(W, H);
+  drawSky(W, H);
+  drawMeadow(W, H);
+  drawTreeline(W, H);
+  fillStrata(W, H);
+  drawStrataLines(W, H);
+  drawMine(W, H);
+  drawHeadframe(W, H);
+  drawMast(W, H);
+  drawPowerLine(W, H);
+
+  Poster.paperFibers(W, H * 0.34, { alpha: 7, cell: 6 });
+  Poster.vignette(W, H, { strength: 20, color: '#6b3a24', steps: 18 });
+  Poster.grain(W, H, { alpha: 15, density: 0.20 });
+}
+
+// ---------- Aufbau ----------
+
+function buildScene(W, H) {
+  XS = [];
+  for (let x = 0; x <= W; x += XSTEP) XS.push(x);
+  if (XS[XS.length - 1] < W) XS.push(W);
+
+  // Eine gemeinsame Faltung trägt alle Schichten: ein bis zwei Mulden und
+  // Sättel über die Bildbreite, wie in der Voralpen-Molasse. Die Amplitude
+  // wächst mit der Tiefe, die Faltenachse wandert dabei leicht.
+  const foldOffset = random(200);
+  FOLD = function (x, t) {
+    return (Poster.fbm(x * 0.0021 + foldOffset + t * 0.30, 4.2 + t * 1.6, 2) - 0.5) * 2.6;
+  };
+
+  // Beckenachse: in der Mulde ist das Paket mächtiger als über dem Sattel,
+  // dadurch keilen die Bänder seitlich aus statt parallel zu bleiben.
+  const swellOffset = random(300);
+  SWELL = function (x) {
+    return (Poster.fbm(x * 0.0016 + swellOffset, 9.1, 2) - 0.5) * 2;
+  };
+
+  // Bodenlinie: weiche Rauschkante, knapp unter dem oberen Drittel
+  const gy = H * (0.338 + random(-0.010, 0.010));
+  GROUND = XS.map(function (x) {
+    return gy + (Poster.fbm(x * 0.0022, 17.4, 4) - 0.5) * H * 0.028;
+  });
+
+  // Waldsaumkante: flache Geländewelle, damit die Wiese nicht als Balken liest
+  const my = H * (0.262 + random(-0.006, 0.006));
+  MEADOW = XS.map(function (x) {
+    return my + (Poster.fbm(x * 0.0030, 5.5, 3) - 0.5) * H * 0.022;
+  });
+
+  const under = H - gy;                       // Höhe des Untergrunds
+  const seamAt = [0.19, 0.45, 0.71].map(function (v) {
+    return under * (v + random(-0.025, 0.025));
+  });
+
+  BEDS = [];
+  SEAMS = [];
+  let depth = 0;
+  let next = 0;
+  let prev = null;
+  while (depth < under * 1.08) {
+    const isSeam = next < seamAt.length && depth >= seamAt[next];
+    if (isSeam) next++;
+    const bed = makeBed(depth, isSeam, under, prev);
+    BEDS.push(bed);
+    if (isSeam) SEAMS.push(bed);
+    prev = bed;
+    depth += isSeam ? random(12, 20) : random(30, 76);
+  }
+  // Unterkante des letzten Flözes für die Schachttiefe
+  for (let i = 0; i < BEDS.length; i++) {
+    if (BEDS[i].isSeam) BEDS[i].bottom = BEDS[i + 1] ? BEDS[i + 1].ys : null;
+  }
+
+  // Der Schacht steht leicht schief und wandert mit der Tiefe etwas aus der
+  // Senkrechten, damit er nicht als gezogener Strich liest.
+  SHAFT = {
+    x: W * (0.365 + random(-0.018, 0.018)),
+    tilt: random(0.022, 0.050) * (random() < 0.5 ? -1 : 1),
+    nz: random(100),
+  };
+  SHAFT.y = curveY(GROUND, SHAFT.x);
+  MAST = { x: W * (0.685 + random(-0.020, 0.020)) };
+  MAST.y = curveY(GROUND, MAST.x) - H * random(0.052, 0.062);
+  HOUSE = { x: SHAFT.x + random(46, 58) };
+}
+
+// Eine Schichtgrenze als gefaltete Kurve, gegen die vorige auf Abstand gehalten.
+function makeBed(depth, isSeam, under, prev) {
+  const t = constrain(depth / under, 0, 1);
+  const amp = 34 + 150 * t;
+  const wob = random(100, 400);
+  // Flözkanten und die Schicht direkt darunter fransen aus, statt glatt zu laufen
+  const rough = isSeam || (prev && prev.isSeam);
+  const ys = new Float32Array(XS.length);
+  for (let k = 0; k < XS.length; k++) {
+    const x = XS[k];
+    let y = GROUND[k] + depth * (1 + 0.30 * SWELL(x)) + amp * FOLD(x, t)
+      + (Poster.fbm(x * 0.0055, wob, 3) - 0.5) * 8;
+    if (rough) {
+      y += (Poster.fbm(x * 0.030, wob + 11, 2) - 0.5) * 6
+        + (noise(x * 0.055, wob + 23) - 0.5) * 3.5;
+    }
+    if (prev) y = Math.max(y, prev.ys[k] + (prev.isSeam ? 10 : 11));
+    ys[k] = y;
+  }
+  const target = BEDS.length % 2 === 0 ? PAL.ocher : PAL.terra;
+  const col = isSeam
+    ? lerpColor(color(PAL.coal), color(PAL.terra), 0.12)
+    : lerpColor(color(PAL.paper), color(target), min(0.72, random(0.15, 0.48) + t * 0.18));
+  return { ys: ys, col: col, isSeam: isSeam, depth: depth };
+}
+
+// Lineare Interpolation auf dem x-Gitter
+function curveY(arr, x) {
+  const f = constrain(x / XSTEP, 0, arr.length - 1.001);
+  const i = Math.floor(f);
+  return lerp(arr[i], arr[i + 1], f - i);
+}
+
+// ---------- Tageslicht ----------
+
+function drawSky(W, H) {
+  const top = lerpColor(color(PAL.paper), color('#ffffff'), 0.45);
+  const low = lerpColor(color(PAL.paper), color(PAL.ocher), 0.20);
+  vgrad(0, 0, W, curveY(GROUND, W * 0.5) + 20, top, low, 150);
+  // Sehr zurückhaltendes Morgenlicht über dem Waldsaum
+  Poster.glow(W * 0.74, H * 0.10, W * 0.42, '#ffffff', 40, 16);
+}
+
+function vgrad(x, y, w, h, c0, c1, steps) {
+  noStroke();
+  for (let i = 0; i < steps; i++) {
+    const t = (i + 0.5) / steps;
+    fill(lerpColor(c0, c1, t));
+    rect(x, y + (i / steps) * h, w, h / steps + 1);
+  }
+}
+
+// Wiesenstreifen zwischen Waldsaum und Bodenlinie
+function drawMeadow(W, H) {
+  const grass = lerpColor(color(PAL.paper), color(PAL.ocher), 0.30);
+  noStroke();
+  fill(grass);
+  beginShape();
+  for (let k = 0; k < XS.length; k++) vertex(XS[k], MEADOW[k]);
+  for (let k = XS.length - 1; k >= 0; k--) vertex(XS[k], GROUND[k] + 2);
+  endShape(CLOSE);
+
+  // Zwei ruhige Geländekanten statt gestreuter Halme
+  noFill();
+  strokeCap(ROUND);
+  for (let i = 0; i < 2; i++) {
+    const f = 0.34 + i * 0.34;
+    stroke(Poster.rgba(PAL.ocher, 70 + i * 25));
+    strokeWeight(0.7 + i * 0.3);
+    beginShape();
+    for (let k = 0; k < XS.length; k++) {
+      const y = lerp(MEADOW[k], GROUND[k], f) + (noise(XS[k] * 0.006, 40 + i * 9) - 0.5) * 7;
+      vertex(XS[k], y);
+    }
+    endShape();
+  }
+
+  // Wenige kurze Halme dicht an der Schnittkante
+  const n = floor(random(26, 38));
+  stroke(Poster.rgba(PAL.terra, 85));
+  strokeWeight(0.7);
+  for (let i = 0; i < n; i++) {
+    const x = random(W);
+    const gy = curveY(GROUND, x);
+    const y = gy - random(3, 13);
+    line(x, y, x + random(-2.5, 2.5), y - random(4, 9));
+  }
+  noStroke();
+}
+
+// ---------- Fichtensaum ----------
+
+function drawTreeline(W, H) {
+  // Der Saum steht in Gruppen mit Lücken dazwischen, nicht gleichmäßig gestreut.
+  const trees = [];
+  const groups = floor(random(6, 9));
+  for (let g = 0; g < groups; g++) {
+    const gx = lerp(-W * 0.05, W * 1.05, (g + random(0.15, 0.85)) / groups);
+    const n = floor(random(4, 8));
+    const tall = random(0.070, 0.112);              // Leitbaum der Gruppe
+    for (let i = 0; i < n; i++) {
+      const x = gx + (i - (n - 1) / 2) * random(17, 28) + random(-6, 6);
+      // Lichtung um Schacht und Mast, damit beide gegen den hellen Himmel lesen
+      if (Math.abs(x - SHAFT.x) < 48) continue;
+      if (Math.abs(x - MAST.x) < 32) continue;
+      const lead = i === floor(n / 2);
+      trees.push({
+        x: x,
+        y: curveY(MEADOW, constrain(x, 0, W)) + random(-3, 6),
+        h: H * (lead ? tall : tall * random(0.55, 0.92)),
+        far: random() < 0.40,
+      });
+    }
+  }
+  trees.sort(function (a, b) { return a.y - b.y; });
+  for (const tr of trees) {
+    const col = tr.far
+      ? lerpColor(color(PAL.terra), color(PAL.paper), 0.34)
+      : lerpColor(color(PAL.terra), color(PAL.coal), 0.50);
+    spruce(tr.x, tr.y, tr.h, col, tr.far ? 0.25 : 0.5);
+  }
+}
+
+/**
+ * Schlanke Fichte aus einzelnen, unregelmäßig verzweigten Ästen um einen
+ * durchgehenden Stamm. Keine geschlossene Dreiecksfüllung; Astlängen und
+ * Ansätze sind je Seite verschieden, damit Kronenlücken entstehen.
+ */
+function spruce(x, baseY, h, col, detail) {
+  const lean = random(-0.03, 0.03);
+  const maxHalf = h * random(0.13, 0.19);
+  const nz = random(1000);
+  const tipY = baseY - h;
+  const ax = u => x + lean * h * (1 - u) + (noise(nz, u * 2.8) - 0.5) * h * 0.010 * u;
+  const env = u => maxHalf * pow(u, 0.82) * (1 - 0.24 * pow(u, 5))
+    * (0.78 + 0.40 * noise(nz + 7, u * 4));
+
+  noStroke();
+  fill(col);
+  beginShape();
+  for (let i = 0; i <= 12; i++) {
+    const u = i / 12;
+    vertex(ax(u) - h * (0.0006 + 0.0040 * u), tipY + h * u);
+  }
+  for (let i = 12; i >= 0; i--) {
+    const u = i / 12;
+    vertex(ax(u) + h * (0.0006 + 0.0040 * u), tipY + h * u);
+  }
+  endShape(CLOSE);
+
+  const n = round(random(22, 30) * (0.75 + detail * 0.5));
+  strokeCap(ROUND);
+  strokeJoin(ROUND);
+  for (let i = n - 1; i >= 0; i--) {
+    const u = pow((i + random(0.25, 0.85)) / n, 1.16);
+    const reach = env(u);
+    if (i % 4 !== 0) {
+      const fu = constrain(u + random(-0.014, 0.014), 0.01, 1);
+      branch(ax(fu), tipY + fu * h, random() < 0.5 ? -1 : 1,
+        reach * random(0.36, 0.70), u, detail, col, h);
+    }
+    for (const side of [-1, 1]) {
+      if (u > 0.5 && random() < 0.13) continue;         // fehlende Äste
+      const bu = constrain(u + random(-0.016, 0.016), 0.008, 1);
+      branch(ax(bu), tipY + bu * h, side, reach * random(0.58, 1.14), u, detail, col, h);
+    }
+  }
+  noStroke();
+}
+
+/** Tragast mit aufgerichteter Spitze und hängenden Nadelzweigen. */
+function branch(cx, cy, side, length, u, detail, col, h) {
+  if (length < 0.6) return;
+  const droop = length * random(0.12, 0.48) * (0.35 + 0.65 * u);
+  const lift = length * random(0.06, 0.22) * (1 - 0.45 * u);
+  const px = t => cx + side * length * t;
+  const py = t => cy + droop * t * t - lift * t - length * 0.13 * pow(t, 6);
+  noFill();
+  stroke(col);
+  strokeWeight(max(0.32, h * 0.0022 * (0.30 + u)));
+  beginShape();
+  for (let i = 0; i <= 8; i++) vertex(px(i / 8), py(i / 8));
+  endShape();
+
+  const count = max(3, round(lerp(4, 11, detail) * random(0.8, 1.2)));
+  for (let j = 0; j < count; j++) {
+    const t = (j + random(0.15, 0.85)) / count;
+    const taper = pow(1 - t, 0.45);
+    const len = length * random(0.30, 0.62) * taper;
+    spray(px(t), py(t), side * len * random(0.22, 0.66), len * random(0.60, 1.15), col);
+    if (j % 2 === 0) {
+      spray(px(t), py(t), side * len * random(0.28, 0.62), -len * random(0.16, 0.48), col);
+    }
+  }
+}
+
+/** Schmaler Nadelbüschel mit unregelmäßigen Spitzen. */
+function spray(x, y, dx, dy, col) {
+  const length = Math.hypot(dx, dy);
+  if (length < 0.3) return;
+  const nx = -dy / length, ny = dx / length;
+  const width = length * random(0.16, 0.28);
+  noStroke();
+  fill(col);
+  beginShape();
+  vertex(x, y);
+  for (const side of [-1, 1]) {
+    for (let k = 1; k < 5; k++) {
+      const t = side < 0 ? k / 5 : 1 - k / 5;
+      const w = width * pow(1 - t, 0.6) * random(0.5, 1.3);
+      const back = max(0, t - 0.07);
+      vertex(x + dx * back + nx * w * side, y + dy * back + ny * w * side);
+      vertex(x + dx * t + nx * w * side * 0.25, y + dy * t + ny * w * side * 0.25);
+    }
+    if (side < 0) vertex(x + dx, y + dy);
+  }
+  vertex(x, y);
+  endShape(CLOSE);
+}
+
+// ---------- Untergrund ----------
+
+function fillStrata(W, H) {
+  noStroke();
+  for (const b of BEDS) {
+    fill(b.col);
+    beginShape();
+    for (let k = 0; k < XS.length; k++) vertex(XS[k], b.ys[k]);
+    vertex(W, H);
+    vertex(0, H);
+    endShape(CLOSE);
+  }
+}
+
+// Konturen der Schichtgrenzen und feine Zwischenlinien im Höhenlinienstil
+function drawStrataLines(W, H) {
+  noFill();
+  strokeJoin(ROUND);
+  strokeCap(ROUND);
+  for (let i = 0; i < BEDS.length; i++) {
+    const b = BEDS[i];
+    const nxt = BEDS[i + 1];
+
+    if (nxt && !b.isSeam) {
+      // Anzahl nach Banddicke, damit dünne Bänder ruhig bleiben
+      let gap = 0;
+      for (let k = 0; k < XS.length; k += 8) gap += nxt.ys[k] - b.ys[k];
+      gap /= Math.ceil(XS.length / 8);
+      const lines = constrain(Math.floor(gap / 15), 0, 5);
+      const fine = lerpColor(b.col, color(PAL.terra), 0.42);
+      for (let j = 1; j <= lines; j++) {
+        const f = j / (lines + 1);
+        stroke(red(fine), green(fine), blue(fine), 108);
+        strokeWeight(0.6);
+        beginShape();
+        for (let k = 0; k < XS.length; k++) {
+          const wob = (noise(XS[k] * 0.004, 60 + i * 3 + j) - 0.5) * gap * 0.16;
+          vertex(XS[k], lerp(b.ys[k], nxt.ys[k], f) + wob);
+        }
+        endShape();
+      }
+    }
+
+    const edge = b.isSeam
+      ? Poster.rgba(PAL.coal, 200)
+      : lerpColor(b.col, color(PAL.terra), 0.72);
+    stroke(edge);
+    strokeWeight(b.isSeam ? 1.3 : 1.0);
+    beginShape();
+    for (let k = 0; k < XS.length; k++) vertex(XS[k], b.ys[k]);
+    endShape();
+  }
+
+  // Bodenlinie als kräftigste Kante des Schnitts
+  stroke(Poster.rgba(PAL.terra, 210));
+  strokeWeight(1.7);
+  beginShape();
+  for (let k = 0; k < XS.length; k++) vertex(XS[k], GROUND[k]);
+  endShape();
+  noStroke();
+}
+
+// ---------- Grubengebäude ----------
+
+/** Achse des Schachts in der Tiefe: gekippt und leicht verzogen. */
+function shaftXAt(y) {
+  const d = Math.max(0, y - SHAFT.y);
+  // Am Schachtkopf sitzt die Achse unter dem Gerüst, erst darunter wandert sie
+  return SHAFT.x + SHAFT.tilt * d
+    + (noise(d * 0.006 + SHAFT.nz, 3.1) - 0.5) * 6 * Math.min(1, d / 120);
+}
+
+function drawMine(W, H) {
+  const w = 7.5;
+  const last = SEAMS[SEAMS.length - 1];
+  const bottom = (last ? curveY(last.ys, shaftXAt(curveY(last.ys, SHAFT.x))) : H * 0.85) + 28;
+
+  // Sohlen: die Querstrecke läuft leicht wellig unter dem Flöz her und endet
+  // in einem kleinen Abbauraum, der ins Flöz aufbricht.
+  let side = random() < 0.5 ? -1 : 1;
+  for (let i = 0; i < SEAMS.length; i++) {
+    const s = SEAMS[i];
+    const seamFloor = s.bottom || s.ys;
+    const len = random(105, 215);
+    const th = 4.5;
+    const nz = random(100);
+    const yAt = function (x) {
+      return curveY(seamFloor, constrain(x, 0, W)) + 6
+        + (noise(x * 0.011 + nz, 6.4) - 0.5) * 7;
+    };
+    // Die Strecke weitet sich zum Ende hin zu einem kleinen Abbauraum
+    const room = random(0.80, 0.86);
+    const heightAt = function (t) {
+      if (t < room) return th;
+      const u = (t - room) / (1 - room);
+      return th + (9 + 4 * noise(u * 3 + nz, 2.2)) * Math.pow(4 * u * (1 - u), 0.55);
+    };
+    const x0 = shaftXAt(yAt(SHAFT.x));
+    const pts = [];
+    for (let t = 0; t <= 1.0001; t += 0.025) {
+      const x = x0 + side * len * t;
+      pts.push([x, yAt(x), heightAt(t)]);
+    }
+    noStroke();
+    fill(PAL.coal);
+    beginShape();
+    for (const p of pts) vertex(p[0], p[1] - (p[2] - th) * 0.65);
+    for (let k = pts.length - 1; k >= 0; k--) vertex(pts[k][0], pts[k][1] + pts[k][2] * 0.55);
+    endShape(CLOSE);
+
+    // Schmaler Aufbruch aus dem Abbauraum ins Flöz
+    const e = pts[Math.round(pts.length * 0.90)];
+    const top = curveY(s.ys, constrain(e[0], 0, W)) + 3;
+    beginShape();
+    vertex(e[0] - 1.9, top);
+    vertex(e[0] + 1.9, top);
+    vertex(e[0] + 2.4 + (noise(nz, 4.4) - 0.5) * 2, e[1]);
+    vertex(e[0] - 2.4, e[1]);
+    endShape(CLOSE);
+    side = -side;
+  }
+
+  // Schacht als leicht schiefes Band
+  const left = [], right = [];
+  for (let y = SHAFT.y - 4; y <= bottom; y += 9) {
+    const cx = shaftXAt(y);
+    left.push([cx - w / 2, y]);
+    right.push([cx + w / 2, y]);
+  }
+  noStroke();
+  fill(PAL.coal);
+  beginShape();
+  for (const p of left) vertex(p[0], p[1]);
+  for (let k = right.length - 1; k >= 0; k--) vertex(right[k][0], right[k][1]);
+  endShape(CLOSE);
+  // Sumpf unter der letzten Sohle
+  const bx = shaftXAt(bottom);
+  rect(bx - w * 0.85, bottom - 5, w * 1.7, 7);
+  // Feine Sprossen lassen den Schacht als Bauwerk statt als Balken lesen
+  stroke(Poster.rgba(PAL.ocher, 105));
+  strokeWeight(0.5);
+  for (let y = SHAFT.y + 14; y < bottom - 8; y += 17) {
+    const cx = shaftXAt(y);
+    line(cx - w / 2 + 0.7, y, cx + w / 2 - 0.7, y);
+  }
+  // Stöße als feine helle Kanten
+  stroke(Poster.rgba(PAL.ocher, 130));
+  strokeWeight(0.6);
+  noFill();
+  beginShape();
+  for (const p of left) vertex(p[0], p[1]);
+  endShape();
+  beginShape();
+  for (const p of right) vertex(p[0], p[1]);
+  endShape();
+  noStroke();
+}
+
+// ---------- Fördergerüst und Maschinenhaus ----------
+
+function drawHeadframe(W, H) {
+  const bx = SHAFT.x;
+  const by = SHAFT.y - 6;
+  const h = H * 0.076;
+  const halfTop = 9, halfBase = 15;
+  const steel = lerpColor(color(PAL.terra), color(PAL.coal), 0.42);
+
+  stroke(steel);
+  strokeWeight(1.5);
+  strokeCap(ROUND);
+  noFill();
+  // Zwei Streben des Turms
+  line(bx - halfBase, by, bx - halfTop, by - h);
+  line(bx + halfBase, by, bx + halfTop, by - h);
+  line(bx - halfTop, by - h, bx + halfTop, by - h);
+  // Verstrebung als lockeres Zickzack
+  strokeWeight(0.8);
+  const rows = 5;
+  for (let i = 0; i < rows; i++) {
+    const t0 = i / rows, t1 = (i + 1) / rows;
+    const l0 = lerp(bx - halfBase, bx - halfTop, t0), r0 = lerp(bx + halfBase, bx + halfTop, t0);
+    const l1 = lerp(bx - halfBase, bx - halfTop, t1), r1 = lerp(bx + halfBase, bx + halfTop, t1);
+    const y0 = by - h * t0, y1 = by - h * t1;
+    line(l0, y0, r1, y1);
+    line(r0, y0, l1, y1);
+    line(l1, y1, r1, y1);
+  }
+  // Schrägstütze zum Maschinenhaus
+  strokeWeight(1.4);
+  line(bx + halfTop, by - h * 0.94, bx + 46, by);
+  strokeWeight(0.8);
+  line(bx + halfTop + 6, by - h * 0.66, bx + 34, by);
+
+  // Seilscheibe
+  strokeWeight(1.3);
+  circle(bx, by - h - 5, 12);
+  strokeWeight(0.7);
+  circle(bx, by - h - 5, 4);
+  // Förderseil in den Schacht
+  strokeWeight(0.6);
+  line(bx - 1.5, by - h - 5, bx - 1.5, by);
+
+  // Maschinenhaus mit Dampfmaschine
+  const hx = HOUSE.x, hw = 44, hh = 22;
+  noStroke();
+  fill(lerpColor(color(PAL.paper), color(PAL.terra), 0.30));
+  rect(hx - hw / 2, by - hh, hw, hh);
+  fill(steel);
+  beginShape();
+  vertex(hx - hw / 2 - 3, by - hh);
+  vertex(hx, by - hh - 9);
+  vertex(hx + hw / 2 + 3, by - hh);
+  endShape(CLOSE);
+  // Schornstein
+  const cx = hx + hw / 2 - 7;
+  rect(cx - 3, by - hh - 30, 6, 30);
+  fill(lerpColor(color(PAL.paper), color(PAL.terra), 0.30));
+  rect(hx - hw / 2 + 6, by - hh + 7, 8, 8);
+  rect(hx + hw / 2 - 17, by - hh + 7, 8, 8);
+  noStroke();
+  smoke(cx, by - hh - 32, H);
+}
+
+/** Ein einzelner Rauchfaden, der mit dem Rauschen zur Seite driftet. */
+function smoke(x, y, H) {
+  const dir = random() < 0.5 ? -1 : 1;
+  const len = H * random(0.078, 0.105);
+  const nz = random(100);
+  const steps = 22;
+  const col = lerpColor(color(PAL.terra), color(PAL.coal), 0.25);
+  noFill();
+  strokeCap(ROUND);
+  let px = x, py = y;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const qx = x + dir * len * 0.30 * pow(t, 1.8) + (noise(nz, t * 2.2) - 0.5) * 11 * t;
+    const qy = y - len * t;
+    stroke(red(col), green(col), blue(col), 135 * pow(1 - t, 1.35));
+    strokeWeight(lerp(1.8, 4.4, t));
+    line(px, py, qx, qy);
+    px = qx; py = qy;
+  }
+  noStroke();
+}
+
+// ---------- Leitungsmast ----------
+
+function drawMast(W, H) {
+  const gy = curveY(GROUND, MAST.x) - 4;
+  const top = MAST.y;
+  const wood = lerpColor(color(PAL.terra), color(PAL.coal), 0.30);
+  stroke(wood);
+  strokeCap(ROUND);
+  strokeWeight(1.9);
+  line(MAST.x, gy, MAST.x + 1.5, top);
+  strokeWeight(1.3);
+  // Querarm und zwei Streben
+  const arm = 14;
+  line(MAST.x + 1.5 - arm, top + 7, MAST.x + 1.5 + arm, top + 7);
+  strokeWeight(0.8);
+  line(MAST.x + 1.5 - arm * 0.8, top + 7, MAST.x + 1.5, top + 18);
+  line(MAST.x + 1.5 + arm * 0.8, top + 7, MAST.x + 1.5, top + 18);
+  noStroke();
+  // Isolatoren
+  fill(Poster.rgba(PAL.gold, 220));
+  circle(MAST.x + 1.5 - arm * 0.72, top + 5.5, 4);
+  circle(MAST.x + 1.5 + arm * 0.72, top + 5.5, 4);
+}
+
+// ---------- Fernübertragung 1882 ----------
+
+function drawPowerLine(W, H) {
+  const start = { x: HOUSE.x + 4, y: SHAFT.y - 6 - 22 - 9 };
+  const pole = { x: MAST.x + 1.5, y: MAST.y + 5.5 };
+  const exit = { x: W + 20, y: H * random(0.115, 0.150) };
+
+  // Steigleitung aus dem Maschinenhaus, dann zwei Spannfelder mit Durchhang
+  const pts = [];
+  const riser = { x: start.x + 5, y: start.y - 40 };
+  pts.push([start.x, start.y]);
+  pts.push([riser.x, riser.y]);
+  span(pts, riser.x, riser.y, pole.x - 10, pole.y, 9);
+  span(pts, pole.x - 10, pole.y, exit.x, exit.y, 20);
+
+  // Zurückhaltendes Leiterbahn-Glühen: breit und blass unter dünn und satt
+  noFill();
+  strokeJoin(ROUND);
+  strokeCap(ROUND);
+  const passes = [[5.0, 26], [2.6, 60], [1.15, 210]];
+  for (const p of passes) {
+    stroke(Poster.rgba(PAL.gold, p[1]));
+    strokeWeight(p[0]);
+    beginShape();
+    for (const q of pts) vertex(q[0], q[1]);
+    endShape();
+  }
+
+  // Zwei Pads auf der Leitung, wie Kontaktpunkte einer Leiterbahn
+  noStroke();
+  for (const t of [0.30, 0.62]) {
+    const i = constrain(Math.round(t * (pts.length - 1)), 1, pts.length - 2);
+    fill(Poster.rgba(PAL.paper, 210));
+    circle(pts[i][0], pts[i][1], 7);
+    fill(Poster.rgba(PAL.gold, 235));
+    circle(pts[i][0], pts[i][1], 4.4);
+  }
+}
+
+/** Spannfeld mit Durchhang, als Parabel an die Punktliste gehängt. */
+function span(pts, x0, y0, x1, y1, sag) {
+  const n = 22;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    pts.push([lerp(x0, x1, t), lerp(y0, y1, t) + sag * 4 * t * (1 - t)]);
+  }
+}
+  </script>
+</body>
+</html>

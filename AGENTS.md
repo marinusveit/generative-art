@@ -23,6 +23,10 @@ Poster-Serie (September 2026, Fundament `poster.js` + `poster.css`):
 
 | Datei | Motiv | Format |
 |---|---|---|
+| `stromlinie.html` | Stromleitung von 1882 über Voralpenhügel, Bergham, Bergwand | 3:4 |
+| `wendelstein.html` | Wendelstein von Bergham, Sternwarte und Sendemast, Hof | 3:4 |
+| `knorrschacht.html` | Halbschnitt: gefaltete Schichten, Pechkohleflöze, goldener Faden | 3:4 |
+| `hopfengarten.html` | Hopfengasse im Abendlicht, kupferne Drahtanker | 3:2 |
 | `mondsee.html` | Kahler Solitärbaum am Ufer, Mond, Mondstraße | 3:4 |
 | `alpengluehen.html` | Gestaffelte Bergkämme im Morgenlicht, helles Papier | 3:4 |
 | `nebelwald.html` | Fichten in Tiefenebenen, Nebel, fast monochrom | 3:4 |

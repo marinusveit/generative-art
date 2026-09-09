@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stromlinie – Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Stromlinie</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Stromlinie 1882 – Holzmasten tragen einen Kupferfaden über die
+// Voralpenhügel von Bergham bis zum Lichtpunkt München am Horizont
+// ============================================================
+
+const PAL = {
+  paper:  '#f4ecd9',   // Papier, Morgenhimmel, Dunst
+  meadow: '#7d8f5a',   // Wiesengrün der Hügel
+  copper: '#b8763a',   // Leitung, Morgenlicht, warme Fenster
+  deep:   '#23324c',   // tiefes Blau für Schatten und Silhouetten
+};
+
+// Horizont und die Grundhöhen der gestaffelten Hügelbänder (Anteil der Höhe).
+// Der Horizont liegt tief, damit das Land trägt und der Himmel nicht leer wirkt.
+const HORIZON = 0.435;
+const BANDS = [0.478, 0.514, 0.572, 0.652, 0.757, 0.900];
+const NEAR = BANDS.length - 1;
+
+function setup() {
+  Poster.init({ name: 'stromlinie', aspect: 3 / 4, generate: generate });
+}
+
+// ------------------------------------------------------------
+// Geländeprofile
+// ------------------------------------------------------------
+
+// Voralpenhügel: weiche Rücken aus zwei Rauschoktavlagen, leicht gekippt.
+// Keine Gipfel, keine Symmetrie, kein sin().
+function makeHill(W, opts) {
+  const off = random(1000);
+  return function (x) {
+    const broad = Poster.fbm(x * opts.freq + off, off * 0.37, 4, 2.05, 0.55);
+    const fine = Poster.fbm(x * opts.freq * 3.4 + off * 2.1, off * 0.9, 3, 2.2, 0.5);
+    return opts.baseY
+      - (broad - 0.5) * 2 * opts.amp
+      - (fine - 0.5) * opts.amp * 0.42
+      + (x / W - 0.5) * opts.tilt;
+  };
+}
+
+// Bergwand am rechten Bildrand mit einem erkennbaren Gipfelkopf (Wendelstein).
+// Die Flanken werden von Rauschen aufgebrochen, damit kein Dreieck entsteht.
+function makeWall(W, opts) {
+  const off = random(1000);
+  return function (x) {
+    const u = constrain(1 - (opts.edge - x) / opts.reach, 0, 1);
+    const env = Math.pow(u, 1.55);
+    let y = opts.baseY - opts.height * env;
+    // Mehrere Köpfe lassen die Kette breiter lesen als ein einzelner Gipfel
+    for (const hd of opts.heads) {
+      const d = Math.abs(x - hd.x) / hd.w;
+      if (d >= 1) continue;
+      const wob = 0.68 + 0.34 * noise(x * 0.011 + off, off)
+                       + 0.26 * noise(x * 0.042 + off * 2.3, off * 1.4);
+      y -= hd.h * Math.pow(1 - d, x < hd.x ? 1.5 : 1.05) * wob;
+    }
+    y -= (Poster.fbm(x * 0.0058 + off, off * 0.41, 4, 2.1, 0.5) - 0.5)
+         * opts.relief * (0.22 + env);
+    // Grobes Felsrauschen auf der Gratkante, sonst wirkt sie geschnitten
+    y -= (Poster.fbm(x * 0.018 + off * 3.1, off * 0.7, 3, 2.3, 0.5) - 0.5)
+         * opts.jag * (0.30 + env);
+    return Math.min(y, opts.baseY + 5);
+  };
+}
+
+// Tonwert der Wand: unten exakt die Farbe des Fernhügelstreifens, nach oben
+// dunkler und wärmer. Als Spaltenverlauf gezeichnet, damit unten keine Kante
+// steht und der Fuß ohne Dunstband in die Ferne läuft.
+function wallBody(W, H, prof, baseY, topY, topHex, maxA) {
+  // Ein Polygon mit einem einzigen Verlauf: spaltenweise entstünden Kanten
+  const ctx = drawingContext;
+  const g = ctx.createLinearGradient(0, topY, 0, baseY);
+  g.addColorStop(0, Poster.rgba(topHex, maxA).toString());
+  g.addColorStop(0.50, Poster.rgba(topHex, maxA * 0.40).toString());
+  g.addColorStop(1, Poster.rgba(topHex, 0).toString());
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(-10, H + 14);
+  for (let x = -10; x <= W + 10; x += 3) ctx.lineTo(x, prof(x));
+  ctx.lineTo(W + 10, H + 14);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Licht- oder Schattenfläche auf einer Wandflanke: obere Kante ist der Grat,
+// die untere Kante kommt aus Rauschen und läuft an beiden Enden auf den Grat
+// zurück. Der vertikale Verlauf nimmt der Fläche jede Kante.
+function wallPatch(prof, x0, x1, baseY, hex, alpha, off, drop) {
+  const ctx = drawingContext;
+  const steps = 44;
+  let top = Infinity, bot = -Infinity;
+  const upper = [], lower = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const x = lerp(x0, x1, u);
+    const y = prof(x);
+    upper.push([x, y]);
+    if (y < top) top = y;
+    const env = 1 - Math.pow(Math.abs(2 * u - 1), 1.7);
+    const d = Poster.fbm(x * 0.0055 + off, off * 0.29, 4, 2.1, 0.55);
+    const ly = y + Math.max(0, baseY - y) * drop * env * (0.18 + d * 1.35);
+    lower.push([x, ly]);
+    if (ly > bot) bot = ly;
+  }
+  const g = ctx.createLinearGradient(0, top, 0, bot);
+  g.addColorStop(0, Poster.rgba(hex, alpha).toString());
+  g.addColorStop(0.42, Poster.rgba(hex, alpha * 0.46).toString());
+  g.addColorStop(1, Poster.rgba(hex, 0).toString());
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(upper[0][0], upper[0][1]);
+  for (let i = 1; i < upper.length; i++) ctx.lineTo(upper[i][0], upper[i][1]);
+  for (let i = lower.length - 1; i >= 0; i--) ctx.lineTo(lower[i][0], lower[i][1]);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Schnee- und Lichtfelder am Gipfelkopf: weiche Zungen statt Striche.
+function summitSnow(prof, headX, spanW, hex, alpha, off) {
+  noStroke();
+  fill(Poster.rgba(hex, alpha));
+  const bottom = [];
+  beginShape();
+  for (let i = 0; i <= 56; i++) {
+    const d = -1 + i / 28;
+    const x = headX + d * spanW;
+    const top = prof(x);
+    const envelope = Math.pow(Math.max(0, 1 - Math.abs(d)), 0.6);
+    const channels = Math.pow(Poster.fbm(x * 0.045 + off, off * 0.4, 3, 2.1, 0.55), 2.2);
+    vertex(x, top);
+    bottom.push({ x: x, y: top + spanW * envelope * (0.04 + 1.15 * channels) });
+  }
+  for (let i = bottom.length - 1; i >= 0; i--) vertex(bottom[i].x, bottom[i].y);
+  endShape(CLOSE);
+}
+
+function fillProfile(W, H, prof, step) {
+  const st = step || 2.5;
+  beginShape();
+  vertex(-10, H + 14);
+  for (let x = -10; x <= W + 10; x += st) vertex(x, prof(x));
+  vertex(W + 10, prof(W + 10));
+  vertex(W + 10, H + 14);
+  endShape(CLOSE);
+}
+
+// Weicher Saum unter dem Grat: mehrere immer breitere Striche mit kleinem
+// Alpha lassen die Kante in die Fläche laufen.
+function softEdge(W, prof, hex, alpha, maxWeight) {
+  noFill();
+  strokeCap(ROUND);
+  for (let k = 0; k < 5; k++) {
+    stroke(Poster.rgba(hex, alpha));
+    strokeWeight(maxWeight * (k + 1) / 5);
+    beginShape();
+    for (let x = -8; x <= W + 8; x += 5) vertex(x, prof(x) + maxWeight * (k + 1) / 10);
+    endShape();
+  }
+  noStroke();
+}
+
+// Warme Lichtkante auf den Graten. Beleuchtet wird nur, was zum Lichtpunkt
+// hin abfällt; die abgewandten Flanken bleiben stumpf.
+function crestLight(W, prof, lightX, hex, maxAlpha, weight) {
+  strokeWeight(weight);
+  strokeCap(ROUND);
+  for (let x = -6; x <= W + 6; x += 4) {
+    const y0 = prof(x), y1 = prof(x + 4);
+    // Neigung über eine breitere Basis, sonst flackert die Kante am Zackengrat
+    const slope = (prof(x + 9) - prof(x - 9)) / 18;
+    const facing = (x > lightX ? -slope : slope);
+    const a = constrain(facing * 3.2, 0, 1) * maxAlpha;
+    if (a < 3) continue;
+    stroke(Poster.rgba(hex, a));
+    line(x, y0 + weight * 0.3, x + 4, y1 + weight * 0.3);
+  }
+  noStroke();
+}
+
+// ------------------------------------------------------------
+// Himmel, Licht, Dunst
+// ------------------------------------------------------------
+
+function mix(a, b, t) {
+  return lerpColor(color(a), color(b), t);
+}
+
+// Farbe eines Hügelbands: hinten hell und entsättigt, vorne dunkel und satt.
+// Die Bergwand greift den Ton des hintersten Bands auf.
+function bandShade(i) {
+  const t = i / (BANDS.length - 1);
+  return mix(mix(PAL.paper, PAL.meadow, lerp(0.26, 1.0, t)), PAL.deep, lerp(0.10, 0.68, t));
+}
+
+// Morgenhimmel: oben helles Papier, nach unten durchgehend wärmer bis zum
+// Kupferrosa am Horizont. Kein Grau, sonst wirkt die große Fläche leer.
+function drawSky(W, H) {
+  Poster.gradient(0, 0, W, H, [
+    [0.00, mix(PAL.paper, PAL.deep, 0.10)],
+    [0.13, PAL.paper],
+    [0.26, mix(PAL.paper, PAL.copper, 0.17)],
+    [0.36, mix(PAL.paper, PAL.copper, 0.35)],
+    [0.435, mix(PAL.paper, PAL.copper, 0.52)],
+    [0.55, mix(PAL.paper, PAL.copper, 0.58)],
+    [1.00, mix(PAL.paper, PAL.copper, 0.58)],
+  ], 220);
+}
+
+// Der ferne Lichtpunkt: München im Morgendunst. Alle Lagen sind heller als
+// der Himmel dahinter, der Schein hellt also auf und wird nie zum Fleck.
+function drawLight(W, H, lx, ly) {
+  Poster.glow(lx, ly, H * 0.155, mix(PAL.paper, PAL.copper, 0.30), 40, 28);
+  Poster.glow(lx, ly, H * 0.052, mix(PAL.paper, PAL.copper, 0.18), 80, 20);
+  Poster.glow(lx, ly, H * 0.011, mix(PAL.paper, PAL.copper, 0.05), 240, 12);
+}
+
+// Dunstschwaden: gestapelte Rauschpolygone, weich auslaufend.
+function drawHaze(W, yc, thickness, maxAlpha, off, warm, xFrom) {
+  noStroke();
+  const patches = floor(random(2, 4));
+  for (let p = 0; p < patches; p++) {
+    const len = W * random(0.26, 0.62);
+    const x0 = random(xFrom == null ? -W * 0.14 : xFrom * W, W - len * 0.35);
+    const o = off + p * 13.3;
+    const yBase = yc + random(-thickness * 0.4, thickness * 0.4);
+    for (let k = 0; k < 4; k++) {
+      const shrink = 1 - k * 0.2;
+      const hex = k < 2 && warm ? PAL.copper : PAL.paper;
+      fill(Poster.rgba(hex, maxAlpha * (0.45 + k * 0.18)));
+      beginShape();
+      for (let x = x0; x <= x0 + len; x += 7) {
+        vertex(x, yBase - hazeHalf(x, x0, len, o, thickness, shrink));
+      }
+      for (let x = x0 + len; x >= x0; x -= 7) {
+        vertex(x, yBase + hazeHalf(x, x0, len, o + 61.7, thickness, shrink) * 0.7);
+      }
+      endShape(CLOSE);
+    }
+  }
+}
+
+function hazeHalf(x, x0, len, off, thickness, shrink) {
+  const u = constrain((x - x0) / len, 0, 1);
+  const env = 1 - Math.pow(Math.abs(2 * u - 1), 1.8);
+  const d = Poster.fbm(x * 0.0048 + off, off * 0.33, 3, 2.0, 0.55);
+  return thickness * 0.5 * shrink * env * (0.32 + d * 1.15);
+}
+
+// ------------------------------------------------------------
+// Leitung: Masten, Spannfelder, Knotenpunkte
+// ------------------------------------------------------------
+
+// Die Masten stehen in echter Perspektive: der Abstand vom Fluchtpunkt und
+// die Höhe wachsen mit demselben Faktor r. Gesetzt, nicht gestreut.
+function makeMasts(W, H, lightX, nearX, nearH) {
+  const yHor = H * HORIZON;
+  const span = H * BANDS[NEAR] - yHor;
+  const masts = [];
+  for (let i = 1; i <= NEAR; i++) {
+    const r = (H * BANDS[i] - yHor) / span;
+    masts.push({
+      band: i,
+      r: r,
+      x: lightX + (nearX - lightX) * r + (noise(i * 3.7, 11.3) - 0.5) * W * 0.016,
+      h: nearH * r,
+      off: random(1000),
+    });
+  }
+  return masts;
+}
+
+// Anschlusspunkt außerhalb des Bildes, damit die Leitung weiterläuft.
+function ghostMast(H, yHor, lightX, nearX, nearH) {
+  const r = 1.95;
+  const y = yHor + (H * BANDS[NEAR] - yHor) * r;
+  const h = nearH * r;
+  return {
+    r: r, x: lightX + (nearX - lightX) * r, y: y, h: h,
+    armY: y - h * 0.86, armHalf: h * 0.158, lean: 0, tilt: 0,
+  };
+}
+
+function placeMast(m, prof, nextProf) {
+  // Die vorderen Kämme dürfen einen Masten anschneiden, aber nicht schlucken
+  m.y = prof(m.x) + 2;
+  if (nextProf) m.y = Math.min(m.y, nextProf(m.x) - m.h * 0.30);
+  m.armY = m.y - m.h * 0.86;
+  m.armHalf = m.h * 0.158;
+  m.lean = (noise(m.off, 5.3) - 0.5) * m.h * 0.05;
+  m.tilt = (noise(m.off + 9.1, 2.7) - 0.5) * 0.07;
+}
+
+function wireColor(m, a) {
+  // Gedämpftes Kupfer: der Faden soll führen, nicht schreien
+  return Poster.rgba(mix(PAL.copper, PAL.deep, 0.28), a * lerp(0.5, 1, m.r));
+}
+
+// Spannfeld zwischen zwei Masten, zwei Drähte mit parabelförmigem Durchhang.
+function drawSpan(a, b) {
+  const sag = Math.hypot(b.x - a.x, b.y - a.y) * 0.075 * (a.r + b.r) * 0.5;
+  const sides = [-1, 1];
+  strokeCap(ROUND);
+  noFill();
+  for (const s of sides) {
+    const ax = a.x + s * a.armHalf + a.lean, ay = a.armY + s * a.armHalf * a.tilt;
+    const bx = b.x + s * b.armHalf + b.lean, by = b.armY + s * b.armHalf * b.tilt;
+    // Erst ein weiches Glühen, dann der eigentliche Kupferfaden
+    for (let pass = 0; pass < 2; pass++) {
+      stroke(pass === 0 ? wireColor(b, 20) : wireColor(b, 178));
+      strokeWeight(pass === 0 ? lerp(1.2, 3.2, b.r) : lerp(0.4, 1.1, b.r));
+      beginShape();
+      for (let i = 0; i <= 26; i++) {
+        const t = i / 26;
+        vertex(lerp(ax, bx, t), lerp(ay, by, t) + sag * 4 * t * (1 - t));
+      }
+      endShape();
+    }
+  }
+}
+
+// Letztes Stück zum Horizont: der Faden verliert sich im Dunst über München.
+function drawFarWire(m, lightX, lightY) {
+  noFill();
+  strokeCap(ROUND);
+  const ax = m.x + m.lean, ay = m.armY;
+  for (let i = 0; i < 14; i++) {
+    const t0 = i / 14, t1 = (i + 1) / 14;
+    const a = 150 * (1 - t0) * (1 - t0);
+    stroke(Poster.rgba(PAL.copper, a));
+    strokeWeight(lerp(0.55, 0.3, t0));
+    line(lerp(ax, lightX, t0), lerp(ay, lightY, t0) + 3 * t0 * (1 - t0),
+         lerp(ax, lightX, t1), lerp(ay, lightY, t1) + 3 * t1 * (1 - t1));
+  }
+}
+
+// Schlanker Holzmast: Stamm aus versetzten Segmenten, Querträger, Isolatoren.
+// Die Knotenpunkte sind das zurückhaltende Leiterbahn-Zitat.
+function drawMast(m) {
+  const wood = mix(PAL.deep, PAL.copper, lerp(0.06, 0.26, m.r));
+  const col = mix(PAL.paper, wood, 0.52 + 0.48 * m.r);
+  const wBase = Math.max(0.9, m.h * 0.028);
+  const wTop = wBase * 0.60;
+  const top = m.y - m.h;
+
+  // Stamm als leicht krummer Streifen, links und rechts getrennt gezeichnet
+  noStroke();
+  fill(col);
+  beginShape();
+  for (let side = 0; side < 2; side++) {
+    const s = side === 0 ? -1 : 1;
+    for (let i = 0; i <= 6; i++) {
+      const t = side === 0 ? i / 6 : 1 - i / 6;
+      const w = lerp(wBase, wTop, t) * 0.5;
+      const bend = (noise(m.off + t * 3.1, 17.7) - 0.5) * m.h * 0.018;
+      vertex(m.x + m.lean * t + bend + s * w, lerp(m.y, top, t));
+    }
+  }
+  endShape(CLOSE);
+
+  // Fuß im Gras, damit der Mast nicht aufgesetzt wirkt
+  fill(Poster.rgba(col, 190));
+  ellipse(m.x, m.y, wBase * 2.6, wBase * 0.9);
+
+  // Querträger, minimal verkantet
+  const cx = m.x + m.lean, cy = m.armY;
+  const th = Math.max(0.8, m.h * 0.021);
+  fill(col);
+  beginShape();
+  vertex(cx - m.armHalf, cy - m.armHalf * m.tilt - th * 0.5);
+  vertex(cx + m.armHalf, cy + m.armHalf * m.tilt - th * 0.5);
+  vertex(cx + m.armHalf, cy + m.armHalf * m.tilt + th * 0.5);
+  vertex(cx - m.armHalf, cy - m.armHalf * m.tilt + th * 0.5);
+  endShape(CLOSE);
+
+  // Streben nur bei den vorderen Masten, sonst wird es unruhig
+  if (m.r > 0.4) {
+    strokeCap(SQUARE);
+    stroke(col);
+    strokeWeight(Math.max(0.6, m.h * 0.013));
+    line(cx - m.armHalf * 0.72, cy - m.armHalf * 0.72 * m.tilt + th, cx, cy + m.h * 0.13);
+    line(cx + m.armHalf * 0.72, cy + m.armHalf * 0.72 * m.tilt + th, cx, cy + m.h * 0.13);
+    noStroke();
+  }
+
+  // Knotenpunkte: Isolator, bei den nahen Masten ein Ring und ein leiser
+  // Schein. Das Leiterbahn-Zitat bleibt klein, sonst kippt das Bild zum Plan.
+  const rad = Math.max(0.7, m.h * 0.019);
+  const node = mix(PAL.copper, PAL.deep, 0.12);
+  for (const s of [-1, 1]) {
+    const px = cx + s * m.armHalf, py = cy + s * m.armHalf * m.tilt;
+    if (m.r > 0.5) Poster.glow(px, py, rad * 3.6, PAL.copper, 15, 10);
+    noStroke();
+    fill(Poster.rgba(node, 195));
+    circle(px, py, rad * 2);
+    if (m.r > 0.5) {
+      noFill();
+      stroke(Poster.rgba(node, 70));
+      strokeWeight(Math.max(0.3, m.h * 0.005));
+      circle(px, py, rad * 4.0);
+      noStroke();
+    }
+  }
+}
+
+// ------------------------------------------------------------
+// Hof Bergham: zwei Baukörper und ein Obstbaum
+// ------------------------------------------------------------
+
+function jag(v, amt) {
+  return v + random(-amt, amt);
+}
+
+// Bayerisches Flachdach mit weitem Überstand; der First sitzt bewusst
+// außermittig, die Kanten sind leicht verzogen.
+function drawBuilding(x, groundY, w, wallH, roofH, col, roofCol) {
+  const hw = w * 0.5;
+  noStroke();
+  fill(col);
+  beginShape();
+  vertex(jag(x - hw, 0.7), jag(groundY, 0.6));
+  vertex(jag(x + hw, 0.7), jag(groundY, 0.6));
+  vertex(jag(x + hw, 0.5), groundY - wallH);
+  vertex(jag(x - hw, 0.5), groundY - wallH);
+  endShape(CLOSE);
+
+  const eave = w * 0.10;
+  const ridge = x + w * random(-0.07, 0.07);
+  fill(roofCol);
+  beginShape();
+  vertex(x - hw - eave, groundY - wallH + roofH * 0.14);
+  vertex(ridge, groundY - wallH - roofH);
+  vertex(x + hw + eave, groundY - wallH + roofH * 0.10);
+  vertex(x + hw + eave * 0.7, groundY - wallH + roofH * 0.30);
+  vertex(x - hw - eave * 0.7, groundY - wallH + roofH * 0.34);
+  endShape(CLOSE);
+}
+
+function drawFarm(W, H, x, groundY) {
+  const wall = mix(mix(PAL.deep, PAL.meadow, 0.40), PAL.paper, 0.06);
+  const roof = mix(mix(PAL.deep, PAL.meadow, 0.24), PAL.copper, 0.10);
+
+  // Schatten auf der Wiese, Licht kommt vom Horizont her
+  noStroke();
+  for (let i = 18; i >= 1; i--) {
+    fill(Poster.rgba(PAL.deep, 5));
+    ellipse(x + W * 0.018, groundY + 7, W * 0.34 * (i / 18), H * 0.028 * (i / 18));
+  }
+
+  // Stadel etwas weiter hinten, kleiner und versetzt
+  const barnX = x - W * 0.123;
+  drawBuilding(barnX, groundY - H * 0.016, W * 0.108, H * 0.035, H * 0.026,
+    mix(wall, PAL.paper, 0.10), mix(roof, PAL.paper, 0.12));
+
+  drawBuilding(x, groundY, W * 0.162, H * 0.048, H * 0.035, wall, roof);
+
+  // Drei warme Fenster: das einzige Licht, das dem Horizont antwortet
+  const wy = groundY - H * 0.030;
+  for (let i = 0; i < 3; i++) {
+    const wx = x - W * 0.040 + i * W * 0.040;
+    Poster.glow(wx, wy, W * 0.024, PAL.copper, 34, 10);
+    fill(Poster.rgba(PAL.copper, 215));
+    rect(wx - W * 0.009, wy - H * 0.009, W * 0.018, H * 0.016);
+  }
+
+  drawTree(W, H, x + W * 0.158, groundY + H * 0.006, H * 0.185);
+}
+
+// Obstbaum: rekursiv, Da-Vinci-Regel (Summe der Kinderquerschnitte gleich
+// Elternquerschnitt). Winkel: 0 = nach oben, positiv im Uhrzeigersinn.
+function growTree(x, y, len, angle, width, depth, out, tips) {
+  const segs = depth === 0 ? 4 : 3;
+  let px = x, py = y, a = angle;
+  const w0 = width;
+  const w1 = depth === 0 ? width * 0.75 : width * 0.70;
+  const bend = depth === 0 ? random(-0.05, 0.05) : random(-0.16, 0.16) * (0.6 + depth * 0.12);
+  const wobble = 0.13 + depth * 0.04;
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs, t1 = (i + 1) / segs;
+    a += bend + (noise(px * 0.02, py * 0.02, depth) - 0.5) * wobble;
+    const L = len / segs;
+    const nx = px + sin(a) * L, ny = py - cos(a) * L;
+    out.push({ x1: px, y1: py, x2: nx, y2: ny,
+               w1: lerp(w0, w1, t0), w2: lerp(w0, w1, t1) });
+    px = nx; py = ny;
+  }
+  if (depth >= 8 || w1 < 0.30 || len < 5) { tips.push({ x: px, y: py }); return; }
+
+  const n = (depth >= 1 && depth <= 4 && random() < 0.45) ? 3 : 2;
+  let shares;
+  if (n === 2) { const s = random(0.44, 0.60); shares = [s, 1 - s]; }
+  else { const s1 = random(0.34, 0.44), s2 = random(0.26, 0.34); shares = [s1, s2, 1 - s1 - s2]; }
+
+  const spread = lerp(0.66, 1.04, min(depth, 5) / 5);
+  const lead = a + random(-0.18, 0.18);
+  const dirs = [];
+  if (depth <= 1) {
+    // Untere Gabeln greifen weit beidseitig aus, Kelchform eines Obstbaums
+    dirs.push(lead - random(0.52, 0.90), lead + random(0.52, 0.90));
+    if (n === 3) dirs.splice(1, 0, lead + random(-0.14, 0.14));
+  } else {
+    const side = random() < 0.5 ? -1 : 1;
+    dirs.push(lead, lead + side * random(spread * 0.8, spread * 1.3));
+    if (n === 3) dirs.push(lead - side * random(spread * 0.7, spread * 1.1));
+  }
+  for (let i = 0; i < n; i++) {
+    let ca = dirs[i];
+    if (abs(ca) > 1.45) ca *= 0.86;
+    const straight = depth <= 1 || i === 0;
+    const cl = len * (straight ? random(0.70, 0.84) : random(0.58, 0.74));
+    growTree(px, py, cl, ca, w1 * sqrt(shares[i]), depth + 1, out, tips);
+  }
+}
+
+function branchQuad(b) {
+  const a = atan2(b.y2 - b.y1, b.x2 - b.x1);
+  const nx = -sin(a), ny = cos(a);
+  const h1 = b.w1 / 2, h2 = b.w2 / 2;
+  beginShape();
+  vertex(b.x1 + nx * h1, b.y1 + ny * h1);
+  vertex(b.x2 + nx * h2, b.y2 + ny * h2);
+  vertex(b.x2 - nx * h2, b.y2 - ny * h2);
+  vertex(b.x1 - nx * h1, b.y1 - ny * h1);
+  endShape(CLOSE);
+  circle(b.x1, b.y1, b.w1);
+  circle(b.x2, b.y2, b.w2);
+}
+
+function drawTree(W, H, cx, base, target) {
+  const branches = [], tips = [];
+  growTree(cx, base, target * 0.32, random(-0.07, 0.07), target * 0.062, 0, branches, tips);
+
+  // Der Wuchs fällt jedes Mal anders aus, die Höhe bleibt gesetzt
+  let minY = base, minX = cx, maxX = cx;
+  for (const b of branches) {
+    minY = Math.min(minY, b.y1, b.y2);
+    minX = Math.min(minX, b.x1, b.x2);
+    maxX = Math.max(maxX, b.x1, b.x2);
+  }
+  const k = Math.min(target / (base - minY + 1), (W * 0.30) / (maxX - minX + 1));
+  for (const b of branches) {
+    b.x1 = cx + (b.x1 - cx) * k; b.x2 = cx + (b.x2 - cx) * k;
+    b.y1 = base + (b.y1 - base) * k; b.y2 = base + (b.y2 - base) * k;
+  }
+  for (const t of tips) { t.x = cx + (t.x - cx) * k; t.y = base + (t.y - base) * k; }
+  const th = target;
+  const wk = (W * 0.015) / branches[0].w1;
+  for (const b of branches) { b.w1 *= wk; b.w2 *= wk; }
+
+  noStroke();
+  for (let i = 16; i >= 1; i--) {
+    fill(Poster.rgba(PAL.deep, 5));
+    ellipse(cx + th * 0.10, base + th * 0.030, th * 1.15 * (i / 16), th * 0.20 * (i / 16));
+  }
+
+  const bark = mix(PAL.deep, PAL.copper, 0.22);
+  fill(bark);
+  ellipse(branches[0].x1, branches[0].y1 + 1, branches[0].w1 * 2.0, branches[0].w1 * 0.6);
+  for (const b of branches) branchQuad(b);
+
+  // Krone: kleine, überlappende Blattkleckse in zwei Grüntönen, mit Lücken,
+  // durch die das Astwerk sichtbar bleibt
+  const leafA = mix(PAL.meadow, PAL.deep, 0.52);
+  const leafB = mix(PAL.meadow, PAL.copper, 0.22);
+  // Ein Teil der Astenden bleibt kahl, damit die Krone nicht rund zuwächst
+  for (const t of tips) t.bare = random() < 0.16;
+  for (const t of tips) {
+    if (t.bare) continue;
+    fill(Poster.rgba(mix(leafA, leafB, 0.30), 58));
+    ellipse(t.x, t.y, th * random(0.09, 0.14), th * random(0.07, 0.11));
+  }
+  for (const t of tips) {
+    if (t.bare) continue;
+    const r = th * random(0.050, 0.080);
+    for (let i = 0; i < 13; i++) {
+      const warm = Poster.fbm(t.x * 0.012 + i * 0.09, t.y * 0.012, 2);
+      fill(Poster.rgba(mix(leafA, leafB, constrain((warm - 0.5) * 2.2 + 0.5, 0, 1)),
+                       random(130, 205)));
+      push();
+      translate(t.x + randomGaussian(0, r * 0.88), t.y + randomGaussian(0, r * 0.74));
+      rotate(random(-PI, PI));
+      ellipse(0, 0, r * random(0.42, 0.80), r * random(0.28, 0.52));
+      pop();
+    }
+  }
+}
+
+// ------------------------------------------------------------
+// Vordergrund
+// ------------------------------------------------------------
+
+function drawGrass(W, H, prof) {
+  strokeCap(ROUND);
+  const dark = mix(PAL.meadow, PAL.deep, 0.42);
+  const warm = mix(PAL.meadow, PAL.copper, 0.34);
+  for (let i = 0; i < 1100; i++) {
+    const x = random(-12, W + 12);
+    const top = prof(x);
+    const y = random(top + 2, H + 12);
+    const d = constrain((y - top) / Math.max(1, H - top), 0, 1);
+    const len = lerp(7, 26, d) * random(0.55, 1.5);
+    const lean = (noise(x * 0.018, y * 0.018) - 0.5) * len * 1.1;
+    stroke(Poster.rgba(random() < 0.09 ? warm : dark, random(55, 150)));
+    strokeWeight(lerp(0.7, 1.6, d));
+    // Halme knicken auf halber Höhe leicht ab, statt gerade zu stehen
+    const mx = x + lean * 0.42, my = y - len * 0.55;
+    line(x, y, mx, my);
+    line(mx, my, x + lean, y - len);
+  }
+  noStroke();
+}
+
+// ------------------------------------------------------------
+// Hauptbild
+// ------------------------------------------------------------
+
+function generate(W, H) {
+  background(PAL.paper);
+  const yHor = H * HORIZON;
+
+  drawSky(W, H);
+  Poster.paperFibers(W, yHor + H * 0.06, { alpha: 7, cell: 5, scale: 0.05 });
+
+  // Gesetzte Komposition, beim Neuwürfeln nur ein kleines Fenster:
+  // Lichtpunkt im linken Drittel, Leitung von rechts unten nach hinten,
+  // Hof im linken Vordergrund, Bergwand am rechten Rand.
+  const lightX = W * (0.365 + random(-0.018, 0.018));
+  const nearX = W * (0.775 + random(-0.018, 0.018));
+  const hofX = W * (0.205 + random(-0.018, 0.018));
+
+  // Hügelprofile vorab, damit der Lichtpunkt auf der Fernhügelkante sitzt
+  const profiles = [];
+  for (let i = 0; i < BANDS.length; i++) {
+    const t = i / (BANDS.length - 1);
+    // Jedes Band bekommt eine eigene Neigung von wenigen Grad und genug
+    // Amplitude, damit Kuppen und Mulden entstehen statt waagrechter Streifen.
+    profiles.push(makeHill(W, {
+      baseY: H * BANDS[i],
+      amp: lerp(54, 84, t),
+      freq: lerp(0.0040, 0.0019, t),
+      tilt: (i % 2 ? 1 : -1) * lerp(30, 125, t) * random(0.75, 1.25),
+    }));
+  }
+  const lightY = profiles[0](lightX) - H * 0.011;
+
+  // Zwei flache Dunstbänder im Himmel, sonst bleibt die Fläche ruhig
+  drawHaze(W, yHor - H * 0.130, H * 0.044, 15, 4.3, true);
+  drawHaze(W, yHor - H * 0.062, H * 0.034, 13, 51.9, true);
+  drawLight(W, H, lightX, lightY);
+
+  // Bergwand (Wendelstein): drei gestaffelte Silhouetten, hinten heller.
+  // Der Gipfelkopf der vordersten Staffel steht bei rund 30 Prozent Höhe.
+  const headX = W * (0.865 + random(-0.015, 0.015));
+  // Der Fuß liegt tief hinter den Fernhügeln, damit nirgends eine Unterkante
+  // stehen bleibt, und trägt exakt deren Ton.
+  const wallBase = H * 0.575;
+  const farTone = bandShade(0);
+  const layers = [
+    { dx: -W * 0.150, headH: H * 0.175, side: 0.50, height: H * 0.030, tint: 0.36, reach: W * 0.58 },
+    { dx: W * 0.090, headH: H * 0.205, side: 0.44, height: H * 0.038, tint: 0.60, reach: W * 0.60 },
+    { dx: 0, headH: H * 0.248, side: 0.58, height: H * 0.046, tint: 0.86, reach: W * 0.64 },
+  ];
+  // Nach oben dunkler und wärmer als die Ferne, nie heller als der Himmel
+  const wallTop = mix(mix(farTone, PAL.deep, 0.30), PAL.copper, 0.20);
+  for (let li = 0; li < layers.length; li++) {
+    const L = layers[li];
+    const hx = headX + L.dx;
+    const prof = makeWall(W, {
+      baseY: wallBase, edge: W + W * 0.04, reach: L.reach,
+      height: L.height, relief: H * 0.030, jag: H * 0.026,
+      heads: [
+        { x: hx, w: W * (0.26 + li * 0.03), h: L.headH },
+        // Zweiter, niedrigerer Kopf links: die Kette liest breiter
+        { x: hx - W * (0.185 + li * 0.02), w: W * 0.20, h: L.headH * L.side },
+      ],
+    });
+    noStroke();
+    fill(farTone);
+    fillProfile(W, H, prof, 3);
+    wallBody(W, H, prof, wallBase, wallBase - L.headH - L.height, wallTop, 150 + li * 38);
+    // Aprikose auf den Flanken zum Lichtpunkt, gebrochenes Blau im Schatten
+    const apricot = mix(PAL.paper, PAL.copper, 0.34);
+    const shadow = mix(PAL.deep, PAL.paper, 0.42);
+    wallPatch(prof, hx - W * 0.30, hx - W * 0.02, wallBase, apricot,
+      72 + li * 24, 5.7 + li * 12.1, 0.55);
+    wallPatch(prof, hx - W * 0.46, hx - W * 0.24, wallBase, apricot,
+      44 + li * 16, 31.9 + li * 8.3, 0.42);
+    wallPatch(prof, hx + W * 0.01, hx + W * 0.26, wallBase, shadow,
+      52 + li * 20, 61.3 + li * 9.7, 0.62);
+    if (li > 0) {
+      summitSnow(prof, hx, W * 0.080, mix(PAL.paper, PAL.copper, 0.26),
+        80 + li * 26, 3.1 + li * 17.3);
+    }
+    crestLight(W, prof, lightX, PAL.copper, 70 + li * 30, 1.6 + li * 0.4);
+  }
+
+  // Hügelbänder von hinten nach vorn, dazwischen Leitung und Hof
+  const masts = makeMasts(W, H, lightX, nearX, H * 0.235);
+  for (const m of masts) placeMast(m, profiles[m.band], profiles[m.band + 1]);
+
+  for (let i = 0; i < BANDS.length; i++) {
+    const t = i / (BANDS.length - 1);
+    const shade = bandShade(i);
+    noStroke();
+    fill(shade);
+    fillProfile(W, H, profiles[i]);
+    // Dunstsaum auf dem Grat: nimmt der Kante die Schärfe
+    softEdge(W, profiles[i], mix(shade, PAL.paper, 0.45), lerp(9, 5, t), lerp(2.5, 6, t));
+    crestLight(W, profiles[i], lightX, PAL.copper, lerp(95, 78, t), lerp(1.2, 2.4, t));
+
+    if (i === 1) drawFarWire(masts[0], lightX, lightY);
+    if (i === 2 || i === 3) {
+      drawHaze(W, H * BANDS[i] + H * 0.008, H * 0.032, 17, 9.1 + i * 21.7, false);
+    }
+    if (i === 4) {
+      // Der Hof muss über der vordersten Kuppe stehen bleiben
+      const g = Math.min(profiles[i](hofX) + 2, profiles[i + 1](hofX) - H * 0.055);
+      drawFarm(W, H, hofX, g);
+    }
+
+    const m = masts[i - 1];
+    if (m) {
+      if (i > 1) drawSpan(masts[i - 2], m);
+      drawMast(m);
+      // Die Leitung endet nicht am Bildrand, sie läuft aus dem Bild heraus
+      if (i === NEAR) drawSpan(m, ghostMast(H, yHor, lightX, nearX, H * 0.235));
+    }
+  }
+
+  drawGrass(W, H, profiles[NEAR]);
+  Poster.vignette(W, H, { strength: 16, color: PAL.deep, steps: 26 });
+  Poster.grain(W, H, { alpha: 13, density: 0.22 });
+}
+  </script>
+</body>
+</html>

@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hopfengarten | Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Hopfengarten</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Hopfengarten – Randreihe im Abendlicht über einer gemähten Wiese
+// ============================================================
+
+const PAL = {
+  paper:  '#f6ecd6',   // helles warmes Papier, Himmel und Licht
+  copper: '#b06730',   // Braukupfer, Sonne und Drahtanker
+  hop:    '#7d9440',   // Hopfengrün
+  earth:  '#4a3a26',   // gebrochenes Braun, tiefste Werte am Wandfuß
+};
+
+// Kameramodell in Metern. Der Betrachter steht neben dem Garten, die Reihe
+// läuft schräg von vorn rechts zum Fluchtpunkt im linken Bilddrittel.
+const EYE = 1.65;        // Augenhöhe
+const POLE_H = 6.3;      // Höhe der Hopfenstangen
+const ROW_X = 7.0;       // seitlicher Abstand des Betrachters zur Reihe
+const POLE_GAP = 3.2;    // Abstand der Stangen in der Reihe
+const Z_NEAR = 8.0;      // Tiefe der vordersten Stange
+const N_DEPTH = 22;      // Stangen der Reihe
+const HORIZON = 0.42;    // Höhe des Fluchtpunkts, Anteil der Bildhöhe
+
+let cam;                 // { f, vpX, hy, sunX, sunY, W }
+
+function setup() {
+  Poster.init({ name: 'hopfengarten', aspect: 3 / 2, generate });
+}
+
+// ---------- Projektion ----------
+
+function zAt(i) { return Z_NEAR + i * POLE_GAP; }
+
+/** Stangenfuß, -spitze und Maßstab in Tiefe z. */
+function proj(z) {
+  const k = cam.f / z;
+  return {
+    x: cam.vpX + k * ROW_X,
+    foot: cam.hy + k * EYE,
+    top: cam.hy + k * (EYE - POLE_H),
+    k: k,
+  };
+}
+
+/** Bodenpunkt für Querlage X (Meter) in Tiefe z. */
+function ground(X, z) {
+  const k = cam.f / z;
+  return { x: cam.vpX + k * X, y: cam.hy + k * EYE };
+}
+
+/** Tiefenwert: 0 am Fluchtpunkt, 1 in der vordersten Ebene. */
+function depthOf(k) {
+  const kFar = cam.f / zAt(N_DEPTH - 1), kNear = cam.f / Z_NEAR;
+  return constrain((k - kFar) / (kNear - kFar), 0, 1);
+}
+
+// ---------- Farben ----------
+
+/** Dunstfarbe am Horizont, Bezugswert aller fernen Ebenen. */
+function haze() { return lerpColor(color(PAL.paper), color(PAL.copper), 0.22); }
+
+/** Himmelston: oben Papier mit einem Hauch Kupfer, am Horizont Aprikose. */
+function skyTone(t) {
+  const high = lerpColor(color(PAL.paper), color(PAL.copper), 0.14);
+  const mid = lerpColor(color(PAL.paper), color(PAL.copper), 0.07);
+  const low = lerpColor(color(PAL.paper), color(PAL.copper), 0.30);
+  return t < 0.55 ? lerpColor(high, mid, t / 0.55)
+    : lerpColor(mid, low, Math.pow((t - 0.55) / 0.45, 1.4));
+}
+
+/** Die drei Grüntöne des Laubs, vom Schatten bis ins Gegenlicht. */
+function greens() {
+  return [
+    lerpColor(color(PAL.hop), color(PAL.earth), 0.42),
+    color(PAL.hop),
+    lerpColor(color(PAL.hop), lerpColor(color(PAL.paper), color(PAL.copper), 0.18), 0.52),
+  ];
+}
+
+/** Tiefenmischung: nach hinten löst sich alles im warmen Dunst auf. */
+function faded(c, d) {
+  return lerpColor(haze(), c, Math.pow(constrain(d, 0, 1), 0.34));
+}
+
+// ---------- Himmel, Hügel, Wiese ----------
+
+function drawSky(W, H) {
+  noStroke();
+  const skyH = cam.hy + H * 0.05;
+  const steps = 190;
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps;
+    fill(skyTone(t));
+    rect(0, t * skyH, W, skyH / steps + 1);
+  }
+
+  // Flache Wolkenbänder aus Rauschen, weit oben ruhig
+  for (let b = 0; b < 4; b++) {
+    const yb = cam.hy * (0.20 + b * 0.17);
+    const amp = H * (0.018 - b * 0.0022);
+    const tone = lerpColor(color(PAL.paper), color(PAL.copper), 0.08 + b * 0.07);
+    for (let l = 0; l < 5; l++) {
+      const v = l / 4;
+      fill(red(tone), green(tone), blue(tone), (14 + b * 7) * (1 - v) * 0.6);
+      beginShape();
+      vertex(-10, yb + amp);
+      for (let x = -10; x <= W + 10; x += W / 70) {
+        const n = Poster.fbm(x * 0.0021 + b * 7.3, 4.1 + l * 0.4, 3);
+        vertex(x, yb - (n - 0.45) * amp * (2.4 - v));
+      }
+      vertex(W + 10, yb + amp);
+      endShape(CLOSE);
+    }
+  }
+
+  // Tiefstehende Sonne nahe dem Fluchtpunkt: der Blickfang. Jede Halolage ist
+  // heller als der Himmel dahinter, sonst entsteht ein brauner Ring.
+  const halo = lerpColor(lerpColor(color(PAL.paper), color(PAL.copper), 0.07),
+    color(255), 0.40);
+  noStroke();
+  for (let i = 46; i >= 1; i--) {
+    const t = i / 46;
+    fill(red(halo), green(halo), blue(halo), 26 * (1 - t) * (1 - t));
+    circle(cam.sunX, cam.sunY, H * 0.62 * t);
+  }
+  for (let i = 30; i >= 1; i--) {
+    const t = i / 30;
+    fill(red(halo), green(halo), blue(halo), 110 * (1 - t) * (1 - t));
+    circle(cam.sunX, cam.sunY, H * 0.19 * t);
+  }
+  fill(lerpColor(color(PAL.paper), color(255), 0.75));
+  circle(cam.sunX, cam.sunY, H * 0.038);
+}
+
+/** Zwei flache Hügelrücken am Horizont, sehr blass. */
+function drawHills(W, H) {
+  const base = cam.hy + H * 0.006;
+  const cfg = [
+    { h: H * 0.080, mix: 0.24, freq: 0.0028, off: 5.1, y: base - H * 0.006 },
+    { h: H * 0.054, mix: 0.36, freq: 0.0045, off: 21.7, y: base },
+  ];
+  noStroke();
+  for (const c of cfg) {
+    fill(lerpColor(haze(), color(PAL.earth), c.mix));
+    beginShape();
+    vertex(-10, c.y + 30);
+    for (let x = -10; x <= W + 10; x += W / 150) {
+      const n = Poster.fbm(x * c.freq + c.off, 3.3, 4);
+      const swell = Math.exp(-Math.pow((x / W - 0.30) / 0.36, 2)) * 0.40;
+      vertex(x, c.y - (Math.pow(n, 1.22) * 0.72 + swell) * c.h);
+    }
+    vertex(W + 10, c.y + 30);
+    endShape(CLOSE);
+  }
+}
+
+/** Fluchtband zwischen zwei Querlagen, in Tiefensegmente zerlegt. */
+function meadowBand(X0, X1, zFar, zNear, tone, alphaAt) {
+  const segs = 22;
+  noStroke();
+  for (let s = 0; s < segs; s++) {
+    const za = lerp(zNear, zFar, s / segs);
+    const zb = lerp(zNear, zFar, (s + 1) / segs);
+    const a0 = ground(X0, za), b0 = ground(X1, za);
+    const a1 = ground(X0, zb), b1 = ground(X1, zb);
+    const a = alphaAt(1 - s / segs);
+    if (a <= 0.4) continue;
+    fill(red(tone), green(tone), blue(tone), a);
+    beginShape();
+    vertex(a0.x, a0.y); vertex(b0.x, b0.y);
+    vertex(b1.x, b1.y); vertex(a1.x, a1.y);
+    endShape(CLOSE);
+  }
+}
+
+/** Gemähte Wiese: heller Grund mit Mähstreifen längs der Reihe. */
+function drawMeadow(W, H) {
+  const yh = cam.hy;
+  const zFar = zAt(N_DEPTH - 1) + 30, zNear = 3.2;
+  const far = lerpColor(haze(), color(PAL.hop), 0.30);
+  const near = lerpColor(color(PAL.hop), color(PAL.paper), 0.10);
+
+  noStroke();
+  const steps = 170;
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps;
+    fill(lerpColor(far, near, Math.pow(t, 0.60)));
+    rect(0, yh + t * (H - yh), W, (H - yh) / steps + 1);
+  }
+
+  // Mähstreifen: abwechselnd heller und satter, parallel zur Hopfenreihe
+  const lightC = lerpColor(color(PAL.hop), color(PAL.paper), 0.34);
+  const deepC = lerpColor(color(PAL.hop), color(PAL.earth), 0.22);
+  for (let i = 0; i < 12; i++) {
+    const x0 = -11 + i * 1.55, x1 = x0 + 0.78 + Poster.fbm(i * 3.3, 2.2, 2) * 0.4;
+    const useLight = i % 2 === 0;
+    meadowBand(x0, x1, zFar, zNear, useLight ? lightC : deepC,
+      t => (useLight ? 56 : 40) * (0.40 + 0.60 * Math.pow(t, 0.7)));
+  }
+
+  // Schattenband am Fuß der Hopfenwand
+  meadowBand(ROW_X - 0.9, ROW_X + 0.4, zFar, zNear, color(PAL.earth),
+    t => 8 + t * 30);
+
+  // Grasbüschel, nach vorn größer und etwas dichter
+  strokeCap(ROUND);
+  for (let i = 0; i < 300; i++) {
+    const t = Math.pow(random(), 0.75);
+    const z = lerp(zFar, zNear, t);
+    const X = random(-11, ROW_X - 0.6);
+    const g = ground(X, z);
+    if (g.y < yh + H * 0.008 || g.y > H * 1.02) continue;
+    const k = cam.f / z;
+    const c = lerpColor(deepC, lightC, random());
+    stroke(red(c), green(c), blue(c), 60 + t * 90);
+    strokeWeight(Math.max(0.4, k * 0.008));
+    const hgt = k * random(0.04, 0.12);
+    for (let j = 0; j < 3; j++) {
+      const bend = (Poster.fbm(i * 0.9 + j, 3.3, 2) - 0.5) * hgt * 0.9;
+      line(g.x + (j - 1) * k * 0.03, g.y, g.x + bend, g.y - hgt * random(0.6, 1.1));
+    }
+  }
+  noStroke();
+}
+
+// ---------- Hopfenreihe ----------
+
+/** Ein Hopfenblatt: gelappte Form; sehr kleine Blätter nur als Fleck. */
+function leaf(x, y, size, ang, col) {
+  noStroke();
+  fill(col);
+  if (size < 8) { ellipse(x, y, size * 1.05, size * 0.92); return; }
+  push();
+  translate(x, y);
+  rotate(ang);
+  beginShape();
+  vertex(0, size * 0.24);
+  vertex(-size * 0.44, -size * 0.18);
+  vertex(-size * 0.30, -size * 0.52);
+  vertex(-size * 0.22, -size * 0.84);
+  vertex(0, -size);
+  vertex(size * 0.22, -size * 0.84);
+  vertex(size * 0.30, -size * 0.52);
+  vertex(size * 0.44, -size * 0.18);
+  endShape(CLOSE);
+  pop();
+}
+
+/** Hängende Dolde: schlanker Zapfen aus überlappenden Schuppen. */
+function hopCone(x, y, size, col, edge) {
+  noStroke();
+  if (size < 4.5) {
+    fill(col);
+    ellipse(x, y + size * 0.3, size * 0.62, size * 0.95);
+    return;
+  }
+  for (let j = 0; j < 4; j++) {
+    const v = j / 3;
+    fill(lerpColor(col, edge, 0.08 + v * 0.5));
+    ellipse(x + (v - 0.5) * size * 0.14, y + size * (0.12 + v * 0.36),
+      size * (0.68 - v * 0.20), size * (0.46 - v * 0.10));
+  }
+}
+
+/**
+ * Laubsäule an einer Stange: Umriss aus Rauschen, oben ausgefranst, gefüllt
+ * mit Blattbüscheln in drei Grüntönen. Das Licht kommt von der Sonne links.
+ */
+function drawColumn(H, z, seedOff) {
+  const p = proj(z);
+  const d = depthOf(p.k);
+  const span = p.foot - p.top;
+  const half = p.k * 0.55 * (0.86 + noise(seedOff * 0.31, 9.2) * 0.34);
+  if (p.x - half > cam.W + 40 || p.x + half < -40) return;
+
+  const tLo = constrain((p.foot - (H + 60)) / span, 0, 1);
+  const tHi = constrain((p.foot + 60) / span, 0, 1);
+  if (tHi - tLo < 0.01) return;
+
+  // Umriss: unabhängige Halbbreiten, oben eine ausgefranste Krone
+  const wAt = (t, sgn) => {
+    const n = Poster.fbm(seedOff + (sgn > 0 ? 0 : 60) + t * 4.0, 5.1, 4);
+    const fine = noise(seedOff * 0.7 + t * 16.0, sgn > 0 ? 2.3 : 8.9) - 0.5;
+    const foot = Math.min(1, t / 0.08);
+    const crown = t < 0.70 ? 1
+      : 1 - Math.pow((t - 0.70) / 0.30, 1.3) * (0.55 + fine * 1.2);
+    return half * (0.42 + 0.78 * n + fine * 0.30) * foot * Math.max(0.05, crown);
+  };
+  const yAt = t => p.foot - span * t;
+
+  const G = greens();
+  const body = faded(lerpColor(G[0], G[1], 0.55), d);
+  noStroke();
+
+  // Fußsaum: bindet die Säule an den Boden, statt sie abzuschneiden
+  const soil = faded(lerpColor(color(PAL.earth), color(PAL.hop), 0.30), d);
+  for (let l = 3; l >= 1; l--) {
+    fill(red(soil), green(soil), blue(soil), 16 * l * 0.5);
+    ellipse(p.x, p.foot, half * (1.4 + l * 0.5), p.k * (0.10 + l * 0.06));
+  }
+  for (let seg = 0; seg < 10; seg++) {
+    const ta = lerp(tLo, tHi, seg / 10), tb = lerp(tLo, tHi, (seg + 1) / 10);
+    const mott = Poster.fbm(seedOff * 0.05 + ta * 5.5, 3.7, 3) - 0.5;
+    fill(lerpColor(body, faded(G[1], d), constrain(0.4 + mott * 1.1, 0, 1)));
+    beginShape();
+    for (let j = 0; j <= 5; j++) {
+      const t = lerp(ta, tb, j / 5);
+      vertex(p.x - wAt(t, -1), yAt(t));
+    }
+    for (let j = 5; j >= 0; j--) {
+      const t = lerp(ta, tb, j / 5);
+      vertex(p.x + wAt(t, 1), yAt(t));
+    }
+    endShape(CLOSE);
+  }
+
+  // Stange nur dort, wo das Laub eine Lücke lässt
+  const poleW = Math.max(0.5, p.k * 0.075);
+  const poleC = faded(lerpColor(lerpColor(color(PAL.earth), color(PAL.hop), 0.45),
+    color(PAL.copper), 0.08), d);
+  for (let j = 0; j < 22; j++) {
+    const t0 = lerp(tLo, tHi, j / 22), t1 = lerp(tLo, tHi, (j + 1) / 22);
+    if (d > 0.62 || noise(seedOff * 0.13 + j * 0.44, 7.7) < 0.78) continue;
+    fill(poleC);
+    rect(p.x - poleW * 0.5, yAt(t1), poleW, yAt(t0) - yAt(t1) + 1);
+  }
+
+  // Laub in Büscheln; drei Grüntöne, zur Sonne hin die hellsten
+  const leafSize = p.k * 0.085;
+  const area = tHi - tLo;
+  const detail = constrain(leafSize / 6, 0.30, 1);
+  const tufts = Math.round(150 * area * detail);
+  const coneC = faded(lerpColor(color(PAL.hop), color(PAL.paper), 0.62), d);
+  const coneEdge = lerpColor(color(PAL.hop), color(PAL.earth), 0.34);
+  for (let g = 0; g < tufts; g++) {
+    // Ein Teil der Büschel sitzt als Trieb über der Krone und franst sie aus
+    const over = tHi > 0.95 && random() < 0.13;
+    const t = over ? tHi + random(0.01, 0.055) : lerp(tLo, tHi, random());
+    const sgn = random() < 0.5 ? -1 : 1;
+    const w = wAt(Math.min(t, 1), sgn) * (over ? 0.45 : 1);
+    const u = Math.pow(random(), 0.55) * (random() < 0.24 ? 1.24 : 0.96);
+    const cx = p.x + sgn * w * u;
+    const cy = yAt(t);
+    // Zusammenhängende Licht- und Schattenpartien aus einem Rauschfeld
+    const zone = Poster.fbm(seedOff * 0.07 + t * 2.4, sgn * 3.1 + 5.5, 3) - 0.5;
+    const toSun = (sgn < 0 ? u : -u * 0.6);          // links liegt die Sonne
+    const lit = constrain(0.44 + toSun * 0.40 + (t - 0.45) * 0.30 + zone * 0.62, 0, 1);
+    const n = Math.round(random(4, 11));
+    const spread = leafSize * random(1.1, 1.9);
+    for (let j = 0; j < n; j++) {
+      // Tonwahl aus drei Grüntönen statt stufenlosem Verlauf
+      const r = random();
+      const idx = r < 0.24 + (1 - lit) * 0.42 ? 0 : (r < 0.72 ? 1 : 2);
+      const c = faded(G[idx], d);
+      leaf(cx + randomGaussian(0, spread * 0.7), cy + randomGaussian(0, spread * 0.8),
+        leafSize * random(0.66, 1.16), random(-1.2, 1.2), c);
+    }
+    if (u > 0.45 && random() < 0.30) {
+      const nc = Math.round(random(1, 3.2));
+      for (let j = 0; j < nc; j++) {
+        hopCone(cx + randomGaussian(0, spread * 0.8), cy + spread * random(0.1, 0.9),
+          leafSize * random(0.80, 1.20), coneC, coneEdge);
+      }
+    }
+  }
+}
+
+/** Kronendraht und kupferne Anker entlang der Reihe in die Tiefe. */
+function drawWireAndAnchors(W, H) {
+  const cop = lerpColor(color(PAL.copper), color(PAL.paper), 0.10);
+  // Draht von hinten nach vorn, Stück für Stück
+  for (let i = N_DEPTH - 1; i >= 1; i--) {
+    const a = proj(zAt(i)), b = proj(zAt(i - 1));
+    const d = depthOf(a.k);
+    const col = faded(lerpColor(color(PAL.earth), color(PAL.copper), 0.35), d);
+    noFill();
+    stroke(red(col), green(col), blue(col), 60 + d * 90);
+    strokeWeight(Math.max(0.35, b.k * 0.010));
+    beginShape();
+    for (let j = 0; j <= 8; j++) {
+      const t = j / 8;
+      vertex(lerp(a.x, b.x, t), lerp(a.top, b.top, t) + 4 * t * (1 - t) * b.k * 0.05);
+    }
+    endShape();
+    noStroke();
+  }
+  // Anker: die Punktgröße folgt der Perspektive, jeder Punkt ist anders groß
+  for (let i = N_DEPTH - 1; i >= 0; i--) {
+    const p = proj(zAt(i));
+    if (p.x < -20 || p.x > W + 20 || p.top > H) continue;
+    const d = depthOf(p.k);
+    const r = Math.max(0.9, p.k * 0.085) * (0.85 + noise(i * 1.7, 3.3) * 0.4);
+    if (d > 0.12) Poster.glow(p.x, p.top, r * 4.5, PAL.copper, 16, 12);
+    noStroke();
+    fill(red(cop), green(cop), blue(cop), 150 + d * 90);
+    circle(p.x, p.top, r * 2);
+  }
+}
+
+/** Die ganze Reihe von hinten nach vorn, mit Dunstlagen dazwischen. */
+function drawRow(W, H) {
+  const veils = [13, 7];
+  let next = 0;
+  for (let i = N_DEPTH - 1; i >= 0; i--) {
+    while (next < veils.length && i <= veils[next]) {
+      const s = next++;
+      Poster.glow(cam.sunX, cam.hy - H * 0.02, H * (0.58 - s * 0.14),
+        PAL.paper, 17 - s * 6, 30);
+    }
+    drawColumn(H, zAt(i) + (noise(i * 2.7, 4.1) - 0.5) * 1.0, i * 17.3 + 41);
+  }
+}
+
+// ---------- Bild ----------
+
+function generate(W, H) {
+  cam = {
+    f: H * 1.50,
+    vpX: W * (0.300 + random(-0.015, 0.015)),
+    hy: H * HORIZON,
+    W: W,
+    sunX: 0, sunY: 0,
+  };
+  // Die Sonne steht knapp über dem Horizont, nahe am Ende der Reihe
+  cam.sunX = cam.vpX + W * random(-0.035, 0.045);
+  cam.sunY = cam.hy - H * random(0.045, 0.075);
+
+  background(PAL.paper);
+  drawSky(W, H);
+  drawHills(W, H);
+  drawMeadow(W, H);
+  drawRow(W, H);
+  drawWireAndAnchors(W, H);
+
+  Poster.paperFibers(W, H, { alpha: 7, cell: 4, scale: 0.055 });
+  Poster.vignette(W, H, { strength: 18, color: '#4a3a26' });
+  Poster.grain(W, H, { alpha: 13, coverage: 0.45 });
+}
+  </script>
+</body>
+</html>

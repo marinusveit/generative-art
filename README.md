@@ -17,6 +17,10 @@ Direkt per Datei öffnen geht ebenfalls (`xdg-open mondsee.html`).
 
 | Datei | Motiv | Format |
 |---|---|---|
+| `stromlinie.html` | Stromleitung von 1882 auf Holzmasten über Voralpenhügel, Weiler Bergham, Bergwand | 3:4 |
+| `wendelstein.html` | Wendelstein von Bergham aus, Sternwarte und Sendemast, Zahnradbahntrasse, Hof und Wiese | 3:4 |
+| `knorrschacht.html` | Halbschnitt durch die Miesbacher Erde, gefaltete Schichten, Pechkohleflöze, goldener Faden | 3:4 |
+| `hopfengarten.html` | Hopfengasse im Abendlicht mit kupfernen Drahtankern | 3:2 |
 | `schilfufer.html` | Kahle Schilfhalme auf weiter Eisfläche, Winterdunst, ein Rest Rostrot | 3:2 |
 | `sternenwirbel.html` | Sternspuren um den Polarstern über zwei Bergketten | 3:4 |
 | `bluehwiese.html` | Frühlingswiese mit Blütenschwaden und einem blühenden Obstbaum | 3:4 |
