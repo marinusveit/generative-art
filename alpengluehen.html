@@ -48,22 +48,22 @@ function makeRidge(W, opts) {
   const jit = opts.jitter == null ? 0.18 : opts.jitter;
   // Schräg liegender Rücken: die Grundlinie kippt über die Breite
   const tilt = opts.tilt || 0;
-  // Gipfel gleichmäßig verteilt, dann versetzt – vermeidet Klumpen
+  // Gesetzte Hauptgipfel oder versetzte Plätze für die ferneren Ketten
   for (let i = 0; i < count; i++) {
     const slot = (i + 0.5) / count;
     const asym = random(0.55, 1.45);   // Flanken ungleich lang
     peaks.push({
-      x: W * (slot + random(-jit, jit) / count),
-      h: opts.peakH * random(0.55, 1.0),
+      x: W * (opts.positions ? opts.positions[i] : slot + random(-jit, jit) / count),
+      h: opts.peakH * (opts.heights ? opts.heights[i] : random(0.55, 1.0)),
       w: opts.peakW * random(0.7, 1.25),
       asym: asym,
-      sharpL: random(1.15, 1.75),
-      sharpR: random(1.15, 1.75),
+      sharpL: random(0.85, 1.40),
+      sharpR: random(0.85, 1.40),
       off: random(1000),
     });
   }
   const off = random(1000);
-  return function (x) {
+  const profile = function (x) {
     const n = Poster.fbm(x * opts.freq + off, off * 0.31, 4, 2.1, 0.5);
     let y = opts.baseY - (n - 0.45) * 2 * opts.amp + (x / W - 0.5) * tilt;
     // Feinrelief: bricht glatte Kanten auf
@@ -82,6 +82,8 @@ function makeRidge(W, opts) {
     }
     return y;
   };
+  profile.peaks = peaks;
+  return profile;
 }
 
 function ridgeShape(W, H, prof, step) {
@@ -121,30 +123,120 @@ function drawSun(W, H, sun) {
   noStroke();
 }
 
-// Schneelicht: kurze helle Striche direkt unter der Gratlinie, nur oberhalb
-// einer Höhengrenze und nur dort, wo das Rauschgatter offen ist.
-function drawSnow(W, prof, limitY, seedOff, sun) {
-  const st = 3;
-  strokeCap(ROUND);
-  const warm = color(PAL.rose);
-  const cold = color(PAL.cream);
-  for (let x = 0; x < W; x += st) {
-    const y = prof(x);
-    if (y > limitY) continue;
-    const gate = noise(x * 0.011 + seedOff, seedOff * 0.7);
-    if (gate < 0.44) continue;
-    const depth = constrain((limitY - y) / 80, 0, 1);
-    // Zur Sonne hin glüht der Grat wärmer und heller – das Alpenglühen selbst
-    const warmth = constrain(1 - Math.abs(x - sun.x) / (W * 0.6), 0, 1);
-    const a = (120 + 90 * warmth) * depth * constrain((gate - 0.44) / 0.22, 0, 1);
-    if (a < 6) continue;
-    const y2 = prof(x + st);
-    const drop = 2 + depth * 5;
-    const c = lerpColor(cold, warm, warmth * 0.7);
-    stroke(red(c), green(c), blue(c), a);
-    strokeWeight(1.1 + depth * 1.7);
-    line(x, y + drop, x + st, y2 + drop);
+// Lichtflächen folgen dem wirklichen Gratprofil. Die Schneefelder laufen in
+// ungleich lange Rinnen aus; ein versetzter Felsgrat teilt Licht und Schatten.
+function drawMountainFaces(W, H, prof, baseY, shade, sun, snow) {
+  const ctx = drawingContext;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-8, H);
+  for (let x = -8; x <= W + 8; x += 3) ctx.lineTo(x, prof(x));
+  ctx.lineTo(W + 8, H);
+  ctx.closePath();
+  ctx.clip();
+
+  for (const p of prof.peaks) {
+    const direction = sun.x < p.x ? -1 : 1;
+    const apexY = prof(p.x);
+    const footY = baseY + p.h * 0.18;
+    const reach = p.w * (direction < 0 ? p.asym : 1 / p.asym) * 0.84;
+    const rock = lerpColor(color(PAL.rose), shade, 0.36);
+    const light = ctx.createLinearGradient(0, apexY, 0, footY);
+    light.addColorStop(0, lerpColor(color(PAL.peach), color(PAL.rose), 0.56).toString());
+    light.addColorStop(0.45, rock.toString());
+    light.addColorStop(1, shade.toString());
+    ctx.fillStyle = light;
+    ctx.beginPath();
+    ctx.moveTo(p.x, apexY);
+    for (let i = 1; i <= 36; i++) {
+      const x = p.x + direction * reach * i / 36;
+      ctx.lineTo(x, prof(x));
+    }
+    ctx.lineTo(p.x + direction * reach * 0.68, footY);
+    // Verzweigter Grat in der Fläche statt einer geraden Dreieckskante.
+    for (let i = 24; i >= 0; i--) {
+      const t = i / 24;
+      const x = p.x - direction * p.w * 0.22 * t
+        + (noise(p.off + t * 5.1, 17.3) - 0.5) * p.w * 0.28 * t;
+      ctx.lineTo(x, lerp(apexY, footY, t));
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Feine Flankenrippen fächern sich hangabwärts auf und enden im Dunst.
+    ctx.save();
+    ctx.clip();
+    for (let j = 0; j < 24; j++) {
+      const u = (j + random(0.1, 0.9)) / 24;
+      const x0 = p.x + direction * reach * u;
+      const y0 = prof(x0) + 4;
+      const endY = lerp(y0, footY, random(0.52, 0.98));
+      const endX = x0 + direction * reach * (0.16 + u * 0.10);
+      const fade = ctx.createLinearGradient(0, y0, 0, endY);
+      fade.addColorStop(0, Poster.rgba(shade, random(12, 30)).toString());
+      fade.addColorStop(1, Poster.rgba(shade, 0).toString());
+      ctx.strokeStyle = fade;
+      ctx.lineWidth = random(1.2, 4.5);
+      ctx.beginPath();
+      for (let k = 0; k <= 20; k++) {
+        const t = k / 20;
+        const x = lerp(x0, endX, t)
+          + (noise(p.off + j * 1.4, t * 5) - 0.5) * reach * 0.08 * t;
+        const y = lerp(y0, endY, t);
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    if (!snow || p.h < H * 0.085) continue;
+    const snowWidth = p.w * 0.62;
+    const bottom = [];
+    noStroke();
+    fill(lerpColor(color(PAL.cream), color(PAL.rose), 0.22));
+    beginShape();
+    for (let i = 0; i <= 60; i++) {
+      const d = -1 + i / 30;
+      const x = p.x + d * snowWidth;
+      const top = prof(x);
+      const envelope = pow(max(0, 1 - abs(d)), 0.55);
+      const channels = pow(noise(x * 0.055 + p.off, p.off * 0.4), 1.7);
+      const depth = min(p.h * envelope * (0.04 + 0.48 * channels),
+        max(0, baseY - H * 0.09 - top));
+      vertex(x, top);
+      bottom.push({ x, y: top + depth });
+    }
+    for (let i = bottom.length - 1; i >= 0; i--) vertex(bottom[i].x, bottom[i].y);
+    endShape(CLOSE);
+
+    // Kalte Seite des Schnees: schmale Flächen, die am selben Grat ansetzen.
+    fill(lerpColor(color(PAL.cream), color(PAL.haze), 0.48));
+    beginShape();
+    vertex(p.x, apexY);
+    for (let i = 1; i <= 30; i++) {
+      const x = p.x - direction * snowWidth * i / 30;
+      vertex(x, prof(x));
+    }
+    const indices = direction < 0 ? bottom.slice(30).reverse() : bottom.slice(0, 31);
+    for (const point of indices) vertex(point.x, point.y);
+    endShape(CLOSE);
+
+    // Dunkle Felssporne teilen die Schneezungen, zur Spitze hin laufen sie aus.
+    fill(Poster.rgba(shade, 155));
+    for (let i = 4; i < bottom.length - 4; i += 2) {
+      const b = bottom[i];
+      const crest = prof(b.x);
+      const depth = b.y - crest;
+      if (depth < 8) continue;
+      const drift = direction * depth * random(0.14, 0.34);
+      beginShape();
+      vertex(b.x - random(0.6, 1.4), b.y + 1);
+      vertex(b.x + drift, crest + depth * random(0.36, 0.72));
+      vertex(b.x + random(0.6, 1.8), b.y + 1);
+      endShape(CLOSE);
+    }
   }
+  ctx.restore();
   noStroke();
 }
 
@@ -186,115 +278,63 @@ function fogHalf(x, x0, len, off, thickness, shrink) {
 function generate(W, H) {
   background(PAL.cream);
   drawSky(W, H);
-  Poster.paperFibers(W, H * 0.82, { alpha: 8, cell: 5, scale: 0.05 });
-
-  // Blickfang: Sonne im Drittelfenster
+  const heroRight = noise(13.7, 49.1) > 0.45;
   const sun = {
-    x: W * random(0.30, 0.70),
-    y: H * random(0.28, 0.42),
-    r: random(90, 130),
+    x: W * ((heroRight ? 0.33 : 0.67) + random(-0.025, 0.025)),
+    y: H * random(0.265, 0.29),
+    r: random(67, 83),
   };
   drawSun(W, H, sun);
+  Poster.paperFibers(W, H * 0.82, { alpha: 7, cell: 5, scale: 0.05 });
 
-  // Kämme: hinterster so gesetzt, dass die Scheibe angeschnitten wird
-  const n = floor(random(7, 10));
-  const rearY = constrain(sun.y + sun.r * random(0.30, 0.62), H * 0.38, H * 0.45);
-  const frontY = H * random(0.70, 0.78);
-
-  // Nebel nur ein- bis zweimal, sonst verschwimmt die Staffelung
-  const fogAt = {};
-  fogAt[floor(random(2, 5))] = true;
-  if (random() < 0.6) fogAt[floor(random(5, n - 1))] = true;
-
-  // Ebenenabstände: hinten wie bisher, in der unteren Hälfte mit Rauschen
-  // aufgelockert, sonst stapeln sich die Kämme in gleichen Schritten.
-  // noise() verbraucht keine Zufallszahlen, deshalb bleiben die oberen Kämme
-  // und die Sonne unverändert.
-  const spanY = frontY - rearY;
-  const bases = [];
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    let v = Math.pow(t, 1.35);
-    if (t > 0.5) v += (noise(i * 0.83 + 21.3, 8.4) - 0.5) * 0.26 * (t - 0.5) * 2;
-    bases.push(rearY + spanY * v);
-  }
-  // Mindestabstand, damit sich zwei Kämme nicht überholen
-  for (let i = 1; i < n; i++) {
-    bases[i] = Math.min(Math.max(bases[i], bases[i - 1] + spanY * 0.045),
-                        frontY + spanY * 0.12);
-  }
-
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    const baseY = bases[i];
-    const front = t > 0.5;
-    const near = Math.pow(constrain((t - 0.5) / 0.5, 0, 1), 1.2);  // 0 Mitte, 1 vorn
-    // Eine der vorderen Ebenen wird ein schräg liegender Rücken. Ein flaches
-    // Plateau wäre hier falsch: es liest sich als Streifen quer durchs Bild.
-    const slanted = front && noise(i * 2.9 + 61.7, 3.3) > 0.55;
-
-    let amp = lerp(58, 34, t) * random(0.85, 1.15);
-    let freq = lerp(0.0042, 0.0017, t);
-    let peakCount = floor(random(2, 5));
-    let peakH = lerp(150, 62, Math.pow(t, 0.8)) * random(0.85, 1.15);
-    let peakW = lerp(105, 230, t) * random(0.8, 1.2);
-    let jitter = 0.18, tilt = 0;
-    if (front) {
-      // Vorne ist näher, also mehr Relief statt weniger. Jede Ebene behält
-      // zwei bis drei klare Höcker, die Abstände werden unruhiger.
-      amp *= random(0.95, 1.5) * (1 + near * 0.45);
-      peakH *= (1 + near * 0.60) * random(0.9, 1.25);
-      peakCount = floor(random(2, 4));
-      peakW *= random(0.70, 1.0);
-      jitter = 0.42;
-      if (slanted) { tilt = random(70, 130) * (random() < 0.5 ? -1 : 1); peakW *= 1.35; }
+  // Zwei helle Fernketten, dann das beleuchtete Hauptmassiv. Die folgenden
+  // Rücken führen diagonal ins Tal und lassen dessen Flanken sichtbar.
+  const heroX = W * ((heroRight ? 0.64 : 0.36) + random(-0.025, 0.025));
+  const bases = [0.43, 0.49, 0.61, 0.70, 0.80, 0.90];
+  for (let i = 0; i < bases.length; i++) {
+    const distant = i < 2;
+    const main = i === 2;
+    const near = i > 2;
+    const baseY = H * bases[i];
+    const opts = {
+      baseY, amp: distant ? 21 : 34, freq: distant ? 0.005 : 0.0025,
+      peakCount: distant ? 4 : 3, peakH: H * (distant ? 0.075 : 0.12),
+      peakW: W * (distant ? 0.17 : 0.26), jitter: 0.38,
+      tilt: near ? (heroRight ? 1 : -1) * (i % 2 ? 100 : -75) : 0,
+    };
+    if (main) {
+      opts.peakCount = 3;
+      opts.peakH = H * 0.25;
+      opts.peakW = W * 0.36;
+      opts.positions = heroRight ? [0.15, heroX / W, 0.91] : [0.09, heroX / W, 0.85];
+      opts.heights = [0.49, 1.10, 0.62];
     }
-    const prof = makeRidge(W, { baseY, amp, freq, peakCount, peakH, peakW, jitter, tilt });
-
+    if (near) {
+      // Breite Schultern statt einer weiteren Reihe spitzer Gipfel.
+      opts.peakCount = 2;
+      opts.peakH *= 0.72;
+      opts.peakW *= 1.55;
+      opts.positions = i % 2 ? [0.03, 0.87] : [0.18, 1.02];
+    }
+    const prof = makeRidge(W, opts);
+    const colors = [
+      lerpColor(color(PAL.rose), color(PAL.haze), 0.42),
+      lerpColor(color(PAL.haze), color(PAL.rose), 0.16),
+      lerpColor(color(PAL.haze), color(PAL.ink), 0.24),
+      lerpColor(color(PAL.haze), color(PAL.ink), 0.46),
+      lerpColor(color(PAL.haze), color(PAL.ink), 0.66),
+      lerpColor(color(PAL.haze), color(PAL.ink), 0.84),
+    ];
+    const shade = colors[i];
     noStroke();
-    // Reine Tinte bleibt dem Vordergrund vorbehalten, sonst laufen die
-    // vorderen Kämme zu früh zusammen.
-    let shade = Math.pow(t, 1.12) * 0.86 + random(-0.03, 0.03);
-    if (front) shade += near * 0.08;
-    fill(Poster.atmos(PAL.haze, PAL.ink, shade));
+    fill(shade);
     ridgeShape(W, H, prof);
-
-    // Schneelicht nur auf den hohen, hinteren Kämmen
-    if (t < 0.5) {
-      drawSnow(W, prof, baseY - lerp(58, 34, t) * 0.7, i * 37.7 + 3.1, sun);
-    }
-
-    if (fogAt[i]) {
-      drawFog(W, baseY + lerp(14, 26, t), lerp(42, 70, t), lerp(21, 15, t), i * 19.3 + 7.7);
-    }
+    if (i < 3) drawMountainFaces(W, H, prof, baseY, shade, sun, i > 0);
+    if (i === 2 || i === 3) drawFog(W, baseY + H * 0.012, H * 0.055, 15, 7.7 + i * 19.3);
   }
 
-  // Vordergrund: ruhigste und dunkelste Fläche
-  // Kein flaches Band: der Vordergrund bekommt selbst Relief, sonst liest er
-  // sich als Wasserlinie.
-  // Hoher, dunkler Vordergrundkamm: nimmt gut ein Sechstel der Höhe ein und
-  // hat eigene Kuppen, damit er nicht als Balken liest.
-  const fgY = H * random(0.82, 0.87);
-  const fgProf = makeRidge(W, {
-    baseY: fgY,
-    amp: 46,
-    freq: 0.0018,
-    peakCount: floor(random(2, 4)),
-    peakH: 115,
-    peakW: 260,
-    jitter: 0.34,
-  });
-  noStroke();
-  fill(PAL.ink);
-  ridgeShape(W, H, fgProf, 3);
-
-  // Früher lagen hier ein bis drei angedeutete Grate als helle Linien. Sie
-  // setzten hart ein und endeten hart und lasen sich deshalb als Kratzer im
-  // schwarzen Vordergrund, nicht als Relief. Der Vordergrund bleibt jetzt die
-  // ruhigste und dunkelste Fläche; sein Relief steckt allein in der Silhouette.
-
-  Poster.vignette(W, H, { strength: 26, color: PAL.ink, steps: 34 });
-  Poster.grain(W, H, { alpha: 16, density: 0.22, size: 1.2 });
+  Poster.vignette(W, H, { strength: 15, color: PAL.ink, steps: 26 });
+  Poster.grain(W, H, { alpha: 14, density: 0.22 });
 }
   </script>
 </body>
