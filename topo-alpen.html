@@ -26,22 +26,22 @@
 // ============================================================
 
 const PAL = {
-  base:   '#0b1f14',  // sehr dunkles Grün, Kartengrund
-  gold:   '#d4a545',  // Hauptlinien
-  copper: '#b5713a',  // Zwischenlinien
+  base:   '#102a23',  // sehr dunkles Grün, Kartengrund
+  gold:   '#d6b56f',  // Hauptlinien
+  copper: '#ad8053',  // Zwischenlinien
   light:  '#efd58a',  // Akzente, Schrift
-  water:  '#10302a',  // Seefläche
+  water:  '#173d38',  // Seefläche
 };
 
 const CELL    = 5;    // Gitterweite in logischen Einheiten
-// Höhenstufe bewusst grob: bei 34 Stufen liefen die Linien in den steilen
-// Flanken der Bildmitte ineinander.
-const LEVELS  = 26;   // Anzahl Höhenlinien
+// Die breiten Grate tragen feine Zwischenlinien; jede fünfte Höhe erhält
+// einen kräftigeren Goldstrich als lesbare Hauptlinie.
+const LEVELS  = 31;   // Anzahl Höhenlinien
 const MAIN_EVERY = 5; // jede n-te Linie ist Hauptlinie
 const MARGIN  = 40;   // Rand innen bis Rahmen
 
 let cols, rows, hGrid, lakeGrid;
-let PEAK, PEAK2, LAKE, SUMMIT, ox, oy, META;
+let PEAK, RIDGES, LAKE, SUMMIT, ox, oy, META;
 
 function setup() {
   Poster.init({ name: 'topo-alpen', aspect: 3 / 4, generate: generate });
@@ -51,13 +51,13 @@ function setup() {
 function generate(W, H) {
   background(PAL.base);
   buildScene(W, H);
+  drawRelief();
   const mains = drawContours(W, H);
   drawLake(W, H);
   drawCircuitry(W, H, mains);
   drawFrame(W, H);
-  // Dichte bewusst niedrig: Poster.grain kostet je Punkt einen rect()-Aufruf,
-  // 0.8 wären 860 000 Aufrufe und allein 8 s Renderzeit.
-  Poster.grain(W, H, { alpha: 13, density: 0.15, size: 1.2 });
+  // Zurückhaltendes Papierkorn lässt die feinen Gravurlinien lesbar.
+  Poster.grain(W, H, { alpha: 9, density: 0.12, size: 1.2 });
 }
 
 // ---------- Geländemodell ----------
@@ -66,29 +66,29 @@ function buildScene(W, H) {
   ox = random(400);
   oy = random(400);
 
-  // Hauptgipfel im Blickfang-Fenster, Nebengipfel versetzt dahinter
-  PEAK = {
-    x: random(0.40, 0.60) * W,
-    y: random(0.35, 0.50) * H,
-    r: random(0.25, 0.32) * H,
-    ar: random(0.85, 1.15),
-    amp: 1.10,
-    o: random(50),
-  };
-  const side = random() < 0.5 ? -1 : 1;
-  PEAK2 = {
-    x: constrain(PEAK.x + side * random(0.30, 0.42) * W, 0.14 * W, 0.86 * W),
-    y: constrain(PEAK.y + random(-0.22, 0.06) * H, 0.13 * H, 0.42 * H),
-    r: random(0.13, 0.17) * H,
-    ar: random(0.8, 1.2),
-    amp: 0.58,
-    o: random(50) + 90,
-  };
+  // Eine verzweigte Gratlinie hält die Komposition zusammen. Nebengipfel
+  // entstehen an Sätteln, statt sich zu einem einzigen runden Kegel zu addieren.
+  const shift = random(-0.035, 0.035) * W;
+  const lift = random(-0.025, 0.025) * H;
+  const point = (x, y, height, width) => ({
+    x: x * W + shift, y: y * H + lift, height, width: width * W,
+  });
+  PEAK = point(0.57, 0.36, 1.12, 0.105);
+  const north = point(0.37, 0.22, 0.77, 0.105);
+  const west = point(0.23, 0.45, 0.73, 0.12);
+  const south = point(0.41, 0.63, 0.70, 0.13);
+  const east = point(0.79, 0.50, 0.69, 0.105);
+  const saddle = point(0.43, 0.43, 0.72, 0.115);
+  RIDGES = [
+    [north, PEAK], [PEAK, saddle], [saddle, west], [saddle, south],
+    [PEAK, east], [north, point(0.16, 0.13, 0.30, 0.10)],
+    [south, point(0.18, 0.82, 0.24, 0.14)],
+    [east, point(0.84, 0.72, 0.28, 0.10)],
+  ];
   LAKE = {
-    x: random(0.38, 0.60) * W,
-    y: random(0.735, 0.795) * H,
-    rx: random(0.13, 0.185) * W,
-    ry: random(0.042, 0.062) * H,
+    x: (0.64 + random(-0.025, 0.025)) * W,
+    y: (0.73 + random(-0.025, 0.025)) * H,
+    rx: 0.069 * W, ry: 0.115 * H, angle: -0.30,
   };
 
   META = {
@@ -113,56 +113,70 @@ function buildScene(W, H) {
       hGrid[j * cols + i] = h;
       lakeGrid[j * cols + i] = lakeAt(x, y);
       // Der höchste Gitterpunkt ist der echte Gipfel; der Marker sitzt sonst
-      // neben dem innersten Ring, weil die Winkelmodulation den Kegel verzieht.
+      // neben dem innersten Ring, weil das Rauschen den Grat seitlich verschiebt.
       if (h > best) { best = h; SUMMIT.x = x; SUMMIT.y = y; }
     }
   }
 }
 
-// Einzelnes Massiv: Kegel, dessen Radius über den Winkel moduliert wird. Das
-// erzeugt Grate und Runsen statt konzentrischer Ringe.
-function massif(x, y, p) {
-  const dx = (x - p.x) / p.r;
-  const dy = (y - p.y) / (p.r * p.ar);
-  const d0 = Math.sqrt(dx * dx + dy * dy);
-  const a = Math.atan2(y - p.y, x - p.x);
-  const spur = Poster.fbm(Math.cos(a) * 2.3 + p.o, Math.sin(a) * 2.3 + p.o * 0.6, 3, 2.0, 0.5);
-  const w = Poster.fbm(x * 0.0038 + p.o, y * 0.0038 + p.o * 0.7, 3, 2.0, 0.55);
-  const d = d0 * (0.60 + 0.56 * spur + 0.30 * w);
-  // Exponent unter 2 hält die Kuppe schmal, sonst bleibt der Gipfel eine leere Fläche
-  return p.amp * Math.exp(-1.12 * Math.pow(d, 1.35));
+// Entfernung zu einer Gratstrecke, mit einem etwas abgesenkten Sattel.
+function ridgeAt(x, y, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const t = constrain(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy), 0, 1);
+  const distance = Math.hypot(x - lerp(a.x, b.x, t), y - lerp(a.y, b.y, t));
+  const width = lerp(a.width, b.width, t);
+  const crest = lerp(a.height, b.height, t) - 0.16 * 4 * t * (1 - t);
+  return crest * Math.exp(-Math.pow(distance / width, 1.28));
 }
 
-// Die Höhe wird vom Massiv dominiert; das Rauschen liefert nur die Unregelmäßigkeit.
-// Sonst zerfällt die Karte in gleichförmige Flecken statt in einen Gipfel.
 function heightAt(x, y, H) {
-  const hh = H || 1200;
-  const nx = x * 0.0017 + ox, ny = y * 0.0017 + oy;
-  const base = Poster.fbm(nx, ny, 4, 2.05, 0.5);
-  const r = Poster.fbm(nx * 2.3 + 7.3, ny * 2.3 + 2.9, 3, 2.1, 0.5);
-  const ridge = 1 - Math.abs(2 * r - 1);          // scharfe Grate statt runder Hügel
-  const fine = Poster.fbm(nx * 6.5 + 3.1, ny * 6.5 + 9.4, 3, 2.0, 0.5);
-  const relief = 0.26 * base + 0.20 * ridge * ridge + 0.06 * fine;
-  const m = massif(x, y, PEAK) + massif(x, y, PEAK2);
-  // Relief nur am Berg voll wirksam: die Ebene bleibt ruhig, das Massiv behält Struktur
-  let h = m + relief * (0.42 + 0.80 * constrain(m, 0, 1));
-  h -= 0.46 * Math.pow(y / hh, 1.5);               // Gefälle nach unten ins Tal
-  // Talbecken: senkt das Gelände um den See ab, Linien laufen dort weit auseinander
-  h -= 0.26 * constrain(lakeAt(x, y) * 0.9 + 0.58, 0, 1);
+  const nx = x * 0.003 + ox, ny = y * 0.003 + oy;
+  // Verbogene Koordinaten gliedern die Flanken in breite Rücken und Rinnen.
+  const wx = x + (Poster.fbm(nx, ny, 3) - 0.5) * 110;
+  const wy = y + (Poster.fbm(nx + 30, ny + 60, 3) - 0.5) * 110;
+  let ridge = 0;
+  for (const [a, b] of RIDGES) ridge = Math.max(ridge, ridgeAt(wx, wy, a, b));
+  const broad = 0.21 * Math.exp(-Math.pow(Math.hypot((x - 450) / 430, (y - 480) / 570), 2));
+  const detail = Poster.fbm(nx * 3.0 + 3, ny * 3.0 + 8, 3) - 0.5;
+  const foothills = Poster.fbm(nx * 0.7, ny * 0.7, 3) - 0.5;
+  let h = ridge + broad + detail * (0.14 + ridge * 0.15) + 0.12 * foothills;
+  h -= 0.11 * y / H;
+  h -= 0.10 * constrain(lakeAt(x, y) + 0.4, 0, 1);
   return h;
 }
 
-// Seefeld: positiv innerhalb des Sees, durch Rauschen unregelmäßig berandet
+// Ein langes glaziales Becken folgt der Talachse. Die Biegung und eine
+// veränderliche Breite geben dem See eine Landzunge und verschieden steile Ufer.
 function lakeAt(x, y) {
-  // Domain Warp: die Koordinate wird verschoben, das gibt Buchten und Landzungen
-  // statt einer verrauschten Ellipse.
-  const ax = Poster.fbm(x * 0.0058 + 3.4, y * 0.0058 + 7.1, 3, 2.0, 0.5) - 0.5;
-  const ay = Poster.fbm(x * 0.0058 + 21.9, y * 0.0058 + 13.6, 3, 2.0, 0.5) - 0.5;
-  const dx = (x - LAKE.x + ax * LAKE.rx * 1.25) / LAKE.rx;
-  const dy = (y - LAKE.y + ay * LAKE.ry * 1.8) / LAKE.ry;
-  const d = Math.sqrt(dx * dx + dy * dy);
-  const w = Poster.fbm(x * 0.0115 + 31.7, y * 0.0115 + 12.3, 3, 2.2, 0.55);
-  return 1 - d * (0.68 + 0.66 * w);
+  const dx = x - LAKE.x, dy = y - LAKE.y;
+  const ca = Math.cos(LAKE.angle), sa = Math.sin(LAKE.angle);
+  const v = (dx * sa + dy * ca) / LAKE.ry;
+  const bend = 0.60 * (v * v - 0.35) + (noise(v * 1.8 + ox, oy) - 0.5) * 0.8;
+  const width = 0.84 + 0.22 * v + noise(v * 2 + 30, ox) * 0.30;
+  const u = ((dx * ca - dy * sa) / LAKE.rx - bend) / width;
+  const warp = (noise(x * 0.015 + ox, y * 0.015 + oy) - 0.5) * 0.37;
+  return 1 - Math.sqrt(u * u + v * v) + warp;
+}
+
+// Schummerung als feine Gravur entlang des Gefälles, ohne Pixelzugriff.
+// Das Licht kommt von links oben; der Druck bleibt auch in den Schatten grün.
+function drawRelief() {
+  strokeCap(ROUND);
+  for (let j = 3; j < rows - 3; j += 3) {
+    for (let i = 3; i < cols - 3; i += 3) {
+      const k = j * cols + i;
+      const dx = hGrid[k + 2] - hGrid[k - 2];
+      const dy = hGrid[k + cols * 2] - hGrid[k - cols * 2];
+      const slope = Math.hypot(dx, dy);
+      if (slope < 0.006) continue;
+      const light = (-dx - dy) / (slope * Math.SQRT2);
+      const strength = constrain(slope * 12, 0, 1);
+      stroke(Poster.rgba(light > 0 ? PAL.gold : PAL.base, Math.abs(light) * strength * 72));
+      strokeWeight(0.55);
+      const x = i * CELL + noise(i * 0.6, j * 0.6) * 7, y = j * CELL + noise(i * 0.4 + 50, j * 0.4) * 7;
+      line(x, y, x + dx / slope * 11, y + dy / slope * 11);
+    }
+  }
 }
 
 // ---------- Marching Squares ----------
@@ -310,18 +324,17 @@ function drawContours(W, H) {
     const level = mn + span * (0.05 + 0.93 * t);
     const isMain = (i % MAIN_EVERY) === 0;
     if (isMain) {
-      stroke(Poster.rgba(PAL.gold, 195 + 55 * t));
-      strokeWeight(1.6);
+      stroke(Poster.rgba(PAL.gold, 170 + 75 * t));
+      strokeWeight(1.35);
     } else {
-      stroke(Poster.rgba(PAL.copper, 160 + 62 * t));
-      strokeWeight(0.55);
+      stroke(Poster.rgba(PAL.copper, 140 + 70 * t));
+      strokeWeight(0.60);
     }
     const polys = chain(marching(hGrid, level));
     for (let k = 0; k < polys.length; k++) {
       if (polys[k].length < 5) continue;   // Splitter weglassen
-      // Drei Glättungsdurchgänge: die Linien laufen weicher und drängen sich
-      // in den steilen Flanken nicht mehr aneinander.
-      const sp = smoothPoly(polys[k], 3);
+      // Zwei Glättungsdurchgänge entfernen Gitterecken und erhalten Runsen.
+      const sp = smoothPoly(polys[k], 2);
       strokePoly(sp);
       if (isMain && sp.length > 40) mains.push(sp);
     }
@@ -464,7 +477,7 @@ function pickVias(W, H, mains) {
     const t = cand[i]; cand[i] = cand[j]; cand[j] = t;
   }
   const picked = [];
-  const target = floor(random(7, 12));
+  const target = floor(random(3, 6));
   for (const c of cand) {
     if (picked.length >= target) break;
     let ok = true;
@@ -487,19 +500,13 @@ function drawVia(x, y) {
   circle(x, y, 2.4);
 }
 
-// Ein bis zwei Leiterbahnen vom Gipfel: 45°-Schenkel, dann Achse, Ende mit Pad
+// Eine kurze Leiterbahn vom Gipfel: 45°-Schenkel, dann Achse, Ende mit Pad
 function drawTraces(W, H) {
-  const n = random() < 0.6 ? 1 : 2;
+  const n = 1;
   const dirs = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
   for (let i = dirs.length - 1; i > 0; i--) {
     const j = floor(random(i + 1));
     const t = dirs[i]; dirs[i] = dirs[j]; dirs[j] = t;
-  }
-  // Zwei Bahnen sollen nicht beide nach unten laufen, sonst hängen sie wie Drähte
-  if (n === 2 && dirs[0][1] === dirs[1][1]) {
-    for (let i = 2; i < dirs.length; i++) {
-      if (dirs[i][1] !== dirs[0][1]) { const t = dirs[1]; dirs[1] = dirs[i]; dirs[i] = t; break; }
-    }
   }
   stroke(Poster.rgba(PAL.light, 165));
   strokeWeight(0.9);
@@ -508,10 +515,10 @@ function drawTraces(W, H) {
 
   for (let k = 0; k < n; k++) {
     const d = dirs[k];
-    const l1 = random(100, 155);
+    const l1 = random(70, 100);
     let x1 = SUMMIT.x + d[0] * l1, y1 = SUMMIT.y + d[1] * l1;
     const horiz = random() < 0.5;
-    const l2 = random(55, 105);
+    const l2 = random(30, 55);
     let x2 = x1 + (horiz ? d[0] * l2 : 0);
     let y2 = y1 + (horiz ? 0 : d[1] * l2);
     x2 = constrain(x2, MARGIN + 60, W - MARGIN - 60);
@@ -594,7 +601,7 @@ function drawFrame(W, H) {
           bx + 14, by + 41, 1.0);
   fill(Poster.rgba(PAL.copper, 215));
   textSize(7.5);
-  tracked('ÄQUIDISTANZ 40 M   BLATT ' + META.sheet, bx + 14, by + 54, 0.9);
+  tracked('RELIEFSTUDIE   BLATT ' + META.sheet, bx + 14, by + 54, 0.9);
 
   // Doppelter Goldrahmen
   noFill();
