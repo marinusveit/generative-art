@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kanagawa – Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Kanagawa</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// ============================================================
+// Kanagawa – Die große Welle vor Kanagawa (Hokusai, um 1831), nachgebaut:
+// Welle links, Höhlung mit Fuji, drei Boote, kleine Fuji-Welle, Kartusche.
+// ============================================================
+
+const PAL = {
+  paper:    '#e6dcc0',  // Papierton des Drucks
+  foam:     '#f7f3e8',  // Schaum, Schnee
+  prussian: '#0e2b4f',  // Preußischblau (Berliner Blau)
+  mid:      '#2f5b8c',  // Mittelblau
+  light:    '#7d9fbe',  // helles Blau unter dem Schaum
+  skyDark:  '#6f6d63',  // Bokashi oben, Wolkenband
+  hull:     '#b99a5e',  // Bootsholz
+  ink:      '#1c2330',  // Kartusche, Haare, Konturen
+};
+
+function setup() {
+  Poster.init({ name: 'kanagawa', aspect: 3 / 2, generate: generate });
+}
+
+// ---------- Kurven ----------
+
+function cm(a, b, c, d, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 +
+                (-a + 3 * b - 3 * c + d) * t3);
+}
+
+/** Catmull-Rom durch Kontrollpunkte, `per` Punkte je Segment. */
+function spline(ctrl, per) {
+  const out = [];
+  const n = ctrl.length;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i];
+    const p2 = ctrl[i + 1], p3 = ctrl[Math.min(n - 1, i + 2)];
+    for (let j = 0; j < per; j++) {
+      const t = j / per;
+      out.push({ x: cm(p0.x, p1.x, p2.x, p3.x, t), y: cm(p0.y, p1.y, p2.y, p3.y, t) });
+    }
+  }
+  out.push({ x: ctrl[n - 1].x, y: ctrl[n - 1].y });
+  return out;
+}
+
+function tangentAt(path, i) {
+  const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
+  const tx = b.x - a.x, ty = b.y - a.y;
+  const L = Math.hypot(tx, ty) || 1;
+  return { x: tx / L, y: ty / L };
+}
+
+function polyShape(path, close) {
+  beginShape();
+  for (const p of path) vertex(p.x, p.y);
+  if (close) endShape(CLOSE); else endShape();
+}
+
+function clipTo(path) {
+  const ctx = drawingContext;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(path[0].x, path[0].y);
+  for (let i = 1; i < path.length; i++) ctx.lineTo(path[i].x, path[i].y);
+  ctx.closePath();
+  ctx.clip();
+}
+function unclip() { drawingContext.restore(); }
+
+/** Clipping auf alles außerhalb eines Polygons (Rechteck minus Polygon, evenodd). */
+function clipOutside(path) {
+  const ctx = drawingContext;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-4000, -4000, 12000, 12000);
+  ctx.moveTo(path[0].x, path[0].y);
+  for (let i = 1; i < path.length; i++) ctx.lineTo(path[i].x, path[i].y);
+  ctx.closePath();
+  ctx.clip('evenodd');
+}
+
+/** Linie mit Lücken aus Rauschen; nur Abschnitte über der Schwelle. */
+function brokenLine(path, thresh, nz, freq, minRun) {
+  const f = freq || 0.018, m = minRun || 3;
+  let run = null;
+  for (let i = 0; i < path.length; i++) {
+    const v = noise(nz + i * f, nz * 0.31);
+    if (v > thresh) { if (!run) run = []; run.push(path[i]); }
+    else if (run) { if (run.length > m) polyShape(run, false); run = null; }
+  }
+  if (run && run.length > m) polyShape(run, false);
+}
+
+// ---------- Leitkurven-Körper ----------
+// Ein Wellenkörper wird durch zwei Leitkurven A (Außenkante) und B (Innenkante)
+// mit gleich vielen Kontrollpunkten beschrieben. Zwischenlinien entstehen als
+// punktweise Mischung; so laufen die Streifen mit der Form mit und laufen zur
+// Lippe hin zusammen, wie im Holzschnitt.
+
+function Body(ctrlA, ctrlB, per) {
+  this.A = spline(ctrlA, per);
+  this.B = spline(ctrlB, per);
+  this.n = this.A.length;
+  this.per = per;
+}
+
+/** Punkt bei Index i zwischen Außen (u=0) und Innen (u=1). */
+Body.prototype.at = function (i, u) {
+  const a = this.A[i], b = this.B[i];
+  return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u) };
+};
+
+/** Zwischenlinie mit rauschbasierter Unruhe der Lage. */
+Body.prototype.line = function (u, wob, nz, i0, i1) {
+  const out = [];
+  const s = i0 == null ? 0 : i0, e = i1 == null ? this.n - 1 : i1;
+  for (let i = s; i <= e; i++) {
+    const d = wob ? (noise(nz + i * 0.035, u * 9.7) - 0.5) * wob : 0;
+    out.push(this.at(i, constrain(u + d, 0, 1)));
+  }
+  return out;
+};
+
+Body.prototype.outline = function () {
+  return this.A.concat(this.B.slice().reverse());
+};
+
+/**
+ * Streifenmuster: `stops` = Liste [u, farbHex, weißeLinie?]; jedes Band reicht
+ * bis zum nächsten Stop. Die Grenzen wandern mit tieffrequentem Rauschen und
+ * bleiben geordnet. `shade(s, u)` mischt optional nach dunkel (0..1). Mit
+ * drittem Eintrag `true` läuft eine gebrochene helle Linie an der Bandoberkante.
+ */
+Body.prototype.paintBands = function (stops, wob, nz, shade, lineW) {
+  noStroke();
+  const K = stops.length;
+  const U = [];
+  for (let k = 0; k < K; k++) {
+    const row = new Array(this.n);
+    for (let i = 0; i < this.n; i++) {
+      const d = wob ? (Poster.fbm(nz + k * 3.1 + i * 0.010, k * 0.7, 2) - 0.5) * wob : 0;
+      let u = stops[k][0] + d * (0.5 + stops[k][0] * 0.8);
+      if (k > 0) u = Math.max(u, U[k - 1][i] + 0.006);
+      row[i] = constrain(u, 0, 1);
+    }
+    U.push(row);
+  }
+  U.push(new Array(this.n).fill(1));
+  const chunk = 6;
+  for (let k = 0; k < K; k++) {
+    const base = color(stops[k][1]);
+    const um = (stops[k][0] + (stops[k + 1] ? stops[k + 1][0] : 1)) / 2;
+    for (let i = 0; i < this.n - 1; i += chunk) {
+      const j = Math.min(this.n - 1, i + chunk);
+      const sh = shade ? shade((i + j) / 2 / this.n, um) : 0;
+      fill(lerpColor(base, color(PAL.prussian), sh));
+      beginShape();
+      for (let q = i; q <= j; q++) { const p = this.at(q, U[k][q]); vertex(p.x, p.y); }
+      for (let q = j; q >= i; q--) { const p = this.at(q, U[k + 1][q]); vertex(p.x, p.y); }
+      endShape(CLOSE);
+    }
+  }
+  // helle Linien knapp innerhalb der markierten Bänder
+  noFill();
+  for (let k = 0; k < K; k++) {
+    if (!stops[k][2]) {
+      // dunkles Band: ein feiner hellblauer Strich in der Mitte
+      const lnd = [];
+      for (let i = 0; i < this.n; i++) lnd.push(this.at(i, U[k][i] * 0.5 + U[k + 1][i] * 0.5));
+      stroke(Poster.rgba(PAL.light, 150));
+      strokeWeight((lineW || 2.2) * 0.55);
+      brokenLine(lnd, 0.44, nz + k * 4.7, 0.012, 8);
+      continue;
+    }
+    const ln = [];
+    for (let i = 0; i < this.n; i++) ln.push(this.at(i, Math.min(1, U[k][i] + 0.012)));
+    stroke(Poster.rgba(PAL.foam, 220));
+    strokeWeight(lineW || 2.2);
+    brokenLine(ln, 0.34, nz + k * 5.3, 0.012, 8);
+    if (k > 0) {
+      // zweite, feinere Linie ein Stück tiefer im Band
+      const ln2 = [];
+      for (let i = 0; i < this.n; i++) ln2.push(this.at(i, Math.min(1, U[k][i] * 0.55 + U[k + 1][i] * 0.45)));
+      stroke(Poster.rgba(PAL.foam, 120));
+      strokeWeight((lineW || 2.2) * 0.6);
+      brokenLine(ln2, 0.46, nz + k * 9.1, 0.012, 8);
+    }
+  }
+  noStroke();
+};
+
+// ---------- Schaum ----------
+
+/**
+ * Schaumfinger wie bei Hokusai: breit am Ansatz, gebogen, mit rundem Knauf am
+ * Ende; ein bis zwei kleinere Seitenfinger.
+ */
+function claw(x0, y0, ang, len, wid, curl, depth, out) {
+  depth = depth || 0;
+  out = out || [];
+  const steps = 20;
+  const nz = random(1000);
+  const spine = [];
+  let x = x0, y = y0;
+  for (let k = 0; k <= steps; k++) {
+    const u = k / steps;
+    // Biegung setzt erst nach dem Ansatz ein und nimmt zum Ende hin zu
+    const a = ang + curl * Math.pow(u, 1.6) + (noise(nz + u * 2.5) - 0.5) * 0.12;
+    const w = wid * (0.16 + 0.84 * Math.pow(1 - u, 1.4)) * (0.92 + noise(nz, u * 4) * 0.16);
+    spine.push({ x, y, a, w });
+    x += Math.cos(a) * len / steps;
+    y += Math.sin(a) * len / steps;
+  }
+  // Seitenfinger zuerst: sie starten auf der Mittellinie und werden vom
+  // Hauptfinger überdeckt, so bleibt die Kontur sauber.
+  if (depth === 0 && len >= 12 && random(1) < 0.6) {
+    const p = spine[Math.floor(steps * random(0.30, 0.62))];
+    const side = Math.sign(curl) || 1;
+    claw(p.x, p.y, p.a + side * random(0.55, 0.95), len * random(0.32, 0.50),
+         p.w * 0.8, curl * 0.7, depth + 1, out);
+  }
+  const poly = [];
+  for (const p of spine) poly.push({ x: p.x - Math.sin(p.a) * p.w / 2, y: p.y + Math.cos(p.a) * p.w / 2 });
+  for (let k = spine.length - 1; k >= 0; k--) {
+    const p = spine[k];
+    poly.push({ x: p.x + Math.sin(p.a) * p.w / 2, y: p.y - Math.cos(p.a) * p.w / 2 });
+  }
+  const e = spine[steps];
+  out.push({ poly: poly, knob: { x: e.x, y: e.y, d: e.w * 1.15 } });
+  return out;
+}
+
+/** Fingergeometrie zeichnen; mit Kontur (Preußischblau, dünn) oder nur Füllung. */
+function drawClaws(shapes, outline) {
+  fill(PAL.foam);
+  for (const sh of shapes) {
+    if (outline) {
+      stroke(Poster.rgba(PAL.prussian, 130));
+      strokeWeight(sh.stroke);
+    } else noStroke();
+    polyShape(sh.poly, true);
+    circle(sh.knob.x, sh.knob.y, sh.knob.d);
+  }
+  noStroke();
+}
+
+/** Schneeartige Spritzer in einem Fenster, dichter nahe (cx, cy). */
+function spray(cx, cy, rx, ry, count, rMax) {
+  noStroke();
+  for (let k = 0; k < count; k++) {
+    const t = Math.pow(random(1), 0.8);
+    const a = random(TWO_PI);
+    const x = cx + Math.cos(a) * rx * t, y = cy + Math.sin(a) * ry * t;
+    const r = rMax * (0.25 + Math.pow(random(1), 2.2) * 0.75) * (1 - t * 0.4);
+    fill(Poster.rgba(PAL.foam, random(200, 255)));
+    circle(x, y, r * 2);
+  }
+}
+
+// ---------- Himmel und Fuji ----------
+
+function drawSky(W, H, horizon) {
+  Poster.gradient(0, 0, W, horizon + 6, [
+    [0.00, '#66645b'],
+    [0.10, '#95907f'],
+    [0.22, '#cfc5a9'],
+    [0.32, '#ded3b6'],
+    [0.46, '#d3c8ab'],
+    [0.62, '#c3b9a0'],
+    [0.76, '#aba493'],
+    [0.90, '#8a877b'],
+    [1.00, '#9c998c'],
+  ], 160);
+}
+
+function drawFuji(W, H, horizon, cx) {
+  const hw = W * 0.135;      // halbe Basisbreite
+  const hgt = H * 0.145;     // Höhe über dem Horizont
+  const base = horizon + 2;
+  const ctrl = [
+    { x: cx - hw * 1.10, y: base },
+    { x: cx - hw * 0.70, y: base - hgt * 0.30 },
+    { x: cx - hw * 0.34, y: base - hgt * 0.68 },
+    { x: cx - hw * 0.10, y: base - hgt * 0.97 },
+    { x: cx + hw * 0.06, y: base - hgt * 1.00 },
+    { x: cx + hw * 0.22, y: base - hgt * 0.92 },
+    { x: cx + hw * 0.52, y: base - hgt * 0.55 },
+    { x: cx + hw * 0.85, y: base - hgt * 0.22 },
+    { x: cx + hw * 1.15, y: base },
+  ];
+  const edge = spline(ctrl, 10).map((p, i) => ({
+    x: p.x, y: p.y + (noise(3.3 + i * 0.09) - 0.5) * hgt * 0.05 }));
+  const poly = edge.concat([{ x: cx + hw * 1.15, y: base + 14 }, { x: cx - hw * 1.10, y: base + 14 }]);
+
+  noStroke();
+  fill('#2a4468');
+  polyShape(poly, true);
+
+  clipTo(poly);
+  // rechte Flanke etwas heller, wie der Grauton im Druck
+  fill(Poster.rgba('#7d8a93', 90));
+  beginShape();
+  vertex(cx + hw * 0.02, base - hgt * 1.1);
+  vertex(cx + hw * 0.35, base - hgt * 0.5);
+  vertex(cx + hw * 1.3, base + 20);
+  vertex(cx + hw * 0.55, base + 20);
+  endShape(CLOSE);
+  // Schneekappe mit gezackter Unterkante und Schneezungen
+  fill(PAL.foam);
+  const snowY = base - hgt * 0.66;
+  beginShape();
+  vertex(cx - hw * 2, base - hgt * 1.5);
+  vertex(cx + hw * 2, base - hgt * 1.5);
+  for (let x = cx + hw * 2; x >= cx - hw * 2; x -= hw * 0.05) {
+    const t = (x - cx) / hw;
+    const n = Poster.fbm(x * 0.03 + 3.1, 11.7, 3);
+    const tongue = Math.pow(Math.max(0, Math.sin(t * 9.5 + 1.2)), 6) * hgt * 0.22;
+    vertex(x, snowY + (n - 0.5) * hgt * 0.30 + Math.abs(t) * hgt * 0.28 + tongue);
+  }
+  endShape(CLOSE);
+  // Schneeflecken am Hang
+  for (let k = 0; k < 40; k++) {
+    const t = random(-0.9, 0.9);
+    const y = random(snowY + hgt * 0.25, base);
+    fill(Poster.rgba(PAL.foam, random(140, 230)));
+    circle(cx + t * hw, y, random(1.5, 4));
+  }
+  unclip();
+}
+
+// ---------- Ferne See und Dünung ----------
+
+function drawFarSea(W, H, horizon) {
+  noStroke();
+  Poster.gradient(0, horizon, W, H * 0.30, [
+    [0.0, '#93aac1'], [0.5, '#6f92b4'], [1.0, PAL.mid],
+  ], 60);
+  // flache Wellenstreifen, hell und dunkel im Wechsel
+  noFill();
+  for (let k = 0; k < 9; k++) {
+    const y0 = horizon + H * (0.010 + k * 0.024);
+    const pts = [];
+    for (let x = W * 0.40; x <= W * 1.02; x += W / 120) {
+      pts.push({ x, y: y0 + (Poster.fbm(x * 0.006 + k * 3.7, 2.2, 3) - 0.5) * H * 0.02 });
+    }
+    stroke(Poster.rgba(k % 2 === 0 ? PAL.foam : PAL.prussian, k % 2 === 0 ? 210 : 120));
+    strokeWeight(H * (k % 2 === 0 ? 0.0028 : 0.0022) * (1 + k * 0.08));
+    brokenLine(pts, 0.42, 40 + k * 4.3, 0.03, 5);
+  }
+  noStroke();
+}
+
+/** Schaumkappe entlang der Außenkante eines Körpers im Indexfenster i0..i1. */
+function foamCap(body, i0, i1, wU, nz, clawOpts, bump) {
+  const shapes = clawOpts ? foamClaws(body.A, i0, i1, clawOpts) : [];
+  noStroke();
+  fill(PAL.foam);
+  // Band: außen entlang A mit gewellter Kante, innen bei u = wU (an den Enden ausdünnend)
+  const top = [], bot = [];
+  const bm = bump == null ? 0 : bump;
+  for (let i = i0; i <= i1; i++) {
+    const t = (i - i0) / Math.max(1, i1 - i0);
+    const taper = Math.min(1, t * 6, (1 - t) * 6 + (clawOpts.holdEnd ? 1 : 0));
+    const w = wU * taper * (0.6 + noise(nz + i * 0.08) * 0.8);
+    const tg = tangentAt(body.A, i);
+    const out = Math.pow(noise(nz + 5 + i * 0.07), 1.5) * bm * taper;
+    top.push({ x: body.A[i].x + tg.y * out, y: body.A[i].y - tg.x * out });
+    bot.push(body.at(i, w));
+  }
+  const band = top.concat(bot.slice().reverse());
+  polyShape(band, true);
+  // Finger nur außerhalb des Bandes zeichnen: Wurzeln verschmelzen, Kontur bleibt
+  clipOutside(band);
+  if (clawOpts.clipBody) clipOutside(body.outline());
+  drawClaws(shapes, !!clawOpts.outline);
+  if (clawOpts.clipBody) unclip();
+  unclip();
+}
+
+/**
+ * Schaumfinger entlang eines Pfads. dir(t) liefert den Grundwinkel (Bildkoordinaten,
+ * +y nach unten), size(t) die Länge. Die Finger setzen auf der Kante an.
+ */
+function foamClaws(path, i0, i1, o) {
+  const count = o.count;
+  const shapes = [];
+  for (let c = 0; c < count; c++) {
+    const t = constrain((c + random(-0.35, 1.35)) / count, 0, 1);
+    const i = Math.round(lerp(i0, i1, t));
+    const p = path[i];
+    if (!p) continue;
+    const r = random(1);
+    const len = o.size(t) * (r < 0.3 ? random(0.45, 0.7) : r < 0.7 ? random(0.7, 1.1) : random(1.1, 1.6));
+    const wid = len * random(0.28, 0.38) * (len < o.size(t) * 0.7 ? 1.25 : 1);
+    // Außennormale der Kante; lean dreht sie im Uhrzeigersinn (Bildkoordinaten)
+    const tg = tangentAt(path, i);
+    const side = o.side == null ? 1 : o.side;
+    const outAng = Math.atan2(-side * tg.x, side * tg.y);
+    const ang = outAng + o.lean(t) + random(-0.2, 0.2);
+    const curl = (o.curl == null ? 0.9 : o.curl) * random(0.7, 1.25);
+    // Ansatz in den Schaum zurückgezogen, damit kein Spalt entsteht
+    const back = (o.inset || 0) + wid * 0.6;
+    const sw = Math.max(0.6, len * 0.02);
+    const shs = claw(p.x - Math.cos(ang) * back, p.y - Math.sin(ang) * back, ang, len, wid, curl);
+    for (const sh of shs) { sh.stroke = sw; shapes.push(sh); }
+  }
+  return shapes;
+}
+
+// ---------- Boote ----------
+
+/** Oshiokuri-Boot mit hockenden Ruderern; (x, y) Mitte, len Länge, tilt Winkel. */
+function drawBoat(x, y, len, tilt, rowers, bowLeft) {
+  push();
+  translate(x, y);
+  rotate(tilt);
+  if (bowLeft) scale(-1, 1);
+  const L = len;
+  // Ruderer zuerst: helle Rücken, dunkle Köpfe, nach vorn gebeugt; der Rumpf
+  // deckt sie später bis zur Hüfte ab
+  const n = rowers;
+  for (let k = 0; k < n; k++) {
+    const t = n === 1 ? 0 : k / (n - 1);
+    const px = lerp(-L * 0.38, L * 0.30, t);
+    const gy = -L * (0.060 + 0.035 * t);          // Reling steigt zum Bug
+    const bob = (noise(k * 1.7, x * 0.01) - 0.5) * L * 0.012;
+    push();
+    translate(px, gy + L * 0.012 + bob);
+    rotate(0.6);
+    fill('#d9dfe3');
+    stroke(PAL.ink);
+    strokeWeight(L * 0.004);
+    ellipse(0, 0, L * 0.034, L * 0.062);
+    noStroke();
+    fill(PAL.ink);
+    circle(L * 0.005, -L * 0.034, L * 0.022);
+    pop();
+  }
+  // Rumpf
+  stroke(PAL.ink);
+  strokeWeight(L * 0.007);
+  fill(PAL.hull);
+  beginShape();
+  vertex(-L * 0.50, -L * 0.075);
+  bezierVertex(-L * 0.30, -L * 0.045, L * 0.20, -L * 0.045, L * 0.50, -L * 0.115);
+  vertex(L * 0.47, -L * 0.03);
+  bezierVertex(L * 0.25, L * 0.03, -L * 0.25, L * 0.035, -L * 0.46, L * 0.0);
+  endShape(CLOSE);
+  // Planken: dunkle Linien längs des Rumpfs
+  noFill();
+  stroke(Poster.rgba('#4a3820', 200));
+  strokeWeight(L * 0.005);
+  for (let k = 0; k < 3; k++) {
+    const dy = L * (0.0 + k * 0.014);
+    beginShape();
+    vertex(-L * 0.47, -L * 0.03 + dy);
+    bezierVertex(-L * 0.25, -L * 0.002 + dy, L * 0.22, -L * 0.005 + dy, L * 0.47, -L * 0.062 + dy);
+    endShape();
+  }
+  // Ruder
+  stroke(PAL.ink);
+  strokeWeight(L * 0.005);
+  for (let k = 0; k < 3; k++) {
+    const px = lerp(-L * 0.30, L * 0.20, k / 2);
+    line(px, -L * 0.03, px - L * 0.06, L * 0.10);
+  }
+  line(-L * 0.50, -L * 0.07, -L * 0.56, L * 0.04);
+  pop();
+}
+
+// ---------- Kartusche ----------
+
+function drawCartouche(W, H) {
+  const fs = W * 0.020;
+  textFont('"Noto Serif CJK JP", "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "MS Mincho", serif');
+  textSize(fs);
+  textAlign(CENTER, CENTER);
+  const bx = W * 0.072, by = H * 0.045, bw = fs * 2.6, bh = fs * 7.0;
+  stroke(PAL.ink);
+  strokeWeight(W * 0.0016);
+  fill('#ece3c9');
+  rect(bx, by, bw, bh);
+  noStroke();
+  fill(PAL.ink);
+  const cols = ['冨嶽三十六景', '神奈川沖浪裏'];
+  for (let c = 0; c < cols.length; c++) {
+    const cx = bx + bw * (0.72 - c * 0.44);
+    const chars = Array.from(cols[c]);
+    for (let k = 0; k < chars.length; k++) {
+      text(chars[k], cx, by + fs * (0.75 + k * 1.02));
+    }
+  }
+  // Signatur links neben der Kartusche
+  textSize(fs * 0.78);
+  const sig = Array.from('北斎改爲一筆');
+  for (let k = 0; k < sig.length; k++) {
+    text(sig[k], bx - fs * 0.85, by + fs * (0.7 + k * 0.85));
+  }
+}
+
+// ---------- Aufbau ----------
+
+function generate(W, H) {
+  const f = (x, y) => ({ x: x * W, y: y * H });
+  background(PAL.paper);
+  const horizon = H * 0.660;
+
+  drawSky(W, H, horizon);
+  Poster.paperFibers(W, H, { alpha: 8, cell: 5, scale: 0.06 });
+  drawFuji(W, H, horizon, W * 0.565);
+  drawFarSea(W, H, horizon);
+
+  // --- Dünung rechts unter dem Horizont, darauf das dritte Boot ---
+  const swellA = [f(0.50, 0.86), f(0.62, 0.80), f(0.73, 0.765), f(0.84, 0.745), f(0.95, 0.735), f(1.06, 0.735)];
+  const swellB = swellA.map(p => ({ x: p.x, y: H * 1.02 }));
+  const swell = new Body(swellA, swellB, 16);
+  swell.paintBands([
+    [0.00, PAL.light, true], [0.08, PAL.prussian], [0.30, PAL.mid, true], [0.40, PAL.prussian],
+    [0.70, PAL.mid, true], [0.80, PAL.prussian],
+  ], 0.06, 300, null, H * 0.0025);
+  foamCap(swell, Math.round(swell.n * 0.30), swell.n - 1, 0.045, 71, {
+    count: 14, lean: t => -0.9, size: t => H * 0.028, curl: -0.5, inset: H * 0.004,
+  }, H * 0.006);
+  drawBoat(W * 0.84, H * 0.715, W * 0.27, -0.10, 9, false);
+
+  // --- Große Welle: Außenkante A (Rücken, Kamm, Lippe) und Innenkante B (Höhlung) ---
+  const crestY = 0.115 + random(-0.02, 0.015);
+  const reach = random(-0.012, 0.012);
+  const waveA = [
+    f(-0.06, 1.06), f(0.00, 0.78), f(0.07, 0.56), f(0.15, 0.36), f(0.24, 0.20),
+    f(0.33, crestY), f(0.43, crestY - 0.015), f(0.53, crestY + 0.015), f(0.63, 0.19),
+    f(0.72, 0.265), f(0.79 + reach, 0.34), f(0.815 + reach, 0.39),
+  ];
+  const waveB = [
+    f(0.50, 1.06), f(0.49, 0.85), f(0.46, 0.68), f(0.43, 0.52), f(0.44, 0.40),
+    f(0.49, 0.32), f(0.56, 0.29), f(0.63, 0.30), f(0.70, 0.325),
+    f(0.755, 0.355), f(0.79 + reach, 0.385), f(0.815 + reach, 0.39),
+  ];
+  const wave = new Body(waveA, waveB, 18);
+  // Abdunklung: unter der Lippe und in der Höhlung wird der Körper dunkel
+  const shade = (s, u) => constrain((s - 0.50) * 1.6, 0, 1) * 0.55 + constrain((u - 0.72) * 3, 0, 1) * 0.4;
+  wave.paintBands([
+    [0.000, PAL.light, true], [0.055, PAL.prussian], [0.160, PAL.mid, true], [0.215, PAL.prussian],
+    [0.340, PAL.mid, true], [0.395, PAL.prussian], [0.540, PAL.mid, true], [0.600, PAL.prussian],
+    [0.760, PAL.mid, true], [0.815, PAL.prussian],
+  ], 0.09, 100, shade, H * 0.0026);
+  // dünne helle Kante am Rücken
+  noFill();
+  stroke(Poster.rgba(PAL.foam, 170));
+  strokeWeight(H * 0.0022);
+  brokenLine(wave.A.slice(Math.round(wave.n * 0.10), Math.round(wave.n * 0.46)), 0.38, 9.1, 0.02, 6);
+  noStroke();
+
+  // Kleine Fuji-Welle vorn, dann die Boote im Tal, dann der Schaum der großen Welle
+  const smallA = [
+    f(0.34, 1.06), f(0.40, 0.84), f(0.48, 0.72), f(0.56, 0.645), f(0.625, 0.612),
+    f(0.68, 0.628), f(0.77, 0.68), f(0.90, 0.735), f(1.06, 0.77),
+  ];
+  const smallB = smallA.map(p => ({ x: p.x, y: H * 1.06 }));
+  const small = new Body(smallA, smallB, 16);
+  small.paintBands([
+    [0.00, PAL.light, true], [0.07, PAL.prussian], [0.26, PAL.mid, true], [0.34, PAL.prussian],
+    [0.58, PAL.mid, true], [0.66, PAL.prussian], [0.90, PAL.mid, true],
+  ], 0.07, 500, (s, u) => 0.15, H * 0.0026);
+  foamCap(small, Math.round(small.n * 0.30), Math.round(small.n * 0.62), 0.075, 91, {
+    count: 12, lean: t => -1.0 + t * 0.3, size: t => H * 0.075, curl: -0.8, outline: true, inset: H * 0.004,
+  }, H * 0.008);
+
+  drawBoat(W * 0.44, H * 0.665, W * 0.25, 0.30, 9, true);
+  drawBoat(W * 0.20, H * 0.775, W * 0.38, 0.10, 12, true);
+
+  // Schaum der großen Welle: Kamm und Lippe außen, Unterseite in der Höhlung
+  const iCrest = Math.round(wave.n * 0.47);
+  foamCap(wave, iCrest, wave.n - 1, 0.16, 11, {
+    count: 26, lean: t => lerp(0.75, 0.5, t), size: t => H * lerp(0.12, 0.075, t),
+    curl: 0.8, outline: true, inset: H * 0.004, holdEnd: true, clipBody: true,
+  }, H * 0.022);
+  // Unterseite: Finger zuerst, dann das Band darüber
+  const u0 = Math.round(wave.n * 0.47);
+  const under = wave.B.slice(u0, wave.n - 1);
+  const underShapes = foamClaws(under, 0, under.length - 1, {
+    count: 24, side: -1, lean: t => 0.15, size: t => H * lerp(0.06, 0.11, Math.sin(t * PI)),
+    curl: 0.9, inset: H * 0.004,
+  }).concat(foamClaws(wave.A, wave.n - 6, wave.n - 1, {
+    count: 6, lean: t => 1.2, size: t => H * 0.055, curl: 0.8, inset: H * 0.004,
+  }));
+  noStroke();
+  fill(PAL.foam);
+  const ub = [], ut = [];
+  for (let i = u0; i < wave.n - 1; i++) {
+    const t = (i - u0) / (wave.n - 1 - u0);
+    const w = 0.06 * Math.min(1, t * 5, (1 - t) * 4 + 0.3) * (0.7 + noise(23 + i * 0.09) * 0.6);
+    const tg = tangentAt(wave.B, i);
+    const out = Math.pow(noise(29 + i * 0.16), 2) * H * 0.010 * Math.min(1, t * 5);
+    ut.push({ x: wave.B[i].x - tg.y * out, y: wave.B[i].y + tg.x * out });
+    ub.push(wave.at(i, 1 - w));
+  }
+  const underBand = ut.concat(ub.slice().reverse());
+  polyShape(underBand, true);
+  clipOutside(underBand);
+  clipOutside(wave.outline());
+  drawClaws(underShapes, true);
+  unclip();
+  unclip();
+  // Spritzer: Schneetreiben über Fuji und rechts der Lippe
+  spray(W * 0.70, H * 0.44, W * 0.20, H * 0.16, 190, H * 0.004);
+  spray(W * 0.58, H * 0.36, W * 0.10, H * 0.08, 60, H * 0.003);
+  spray(W * 0.45, H * 0.13, W * 0.10, H * 0.05, 40, H * 0.003);
+
+  drawCartouche(W, H);
+  Poster.grain(W, H, { alpha: 13, density: 0.35 });
+}
+  </script>
+</body>
+</html>

@@ -30,6 +30,7 @@ Poster-Serie (September 2026, Fundament `poster.js` + `poster.css`):
 | `mondsee.html` | Kahler Solitärbaum am Ufer, Mond, Mondstraße | 3:4 |
 | `alpengluehen.html` | Gestaffelte Bergkämme im Morgenlicht, helles Papier | 3:4 |
 | `nebelwald.html` | Fichten in Tiefenebenen, Nebel, fast monochrom | 3:4 |
+| `kanagawa.html` | Hokusais Große Welle vor Kanagawa: Fingerkamm, Fuji in der Höhlung, drei Boote, Kartusche | 3:2 |
 | `grosse-welle.html` | Brechende Welle im Holzschnitt-Stil | 3:2 |
 | `topo-alpen.html` | Höhenlinien Gold auf Tiefgrün, PCB-Akzente | 3:4 |
 | `bergspiegel.html` | Bergkessel in Petrol, Spiegelung, goldene Sonne | 3:4 |

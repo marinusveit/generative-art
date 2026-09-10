@@ -30,6 +30,7 @@ Direkt per Datei öffnen geht ebenfalls (`xdg-open mondsee.html`).
 | `mondsee.html` | Kahler Solitärbaum am Ufer, Mond, Mondstraße | 3:4 |
 | `alpengluehen.html` | Gestaffelte Bergkämme im Morgenlicht auf hellem Papier | 3:4 |
 | `nebelwald.html` | Fichten in Tiefenebenen, Nebel, fast monochrom | 3:4 |
+| `kanagawa.html` | Hokusais Große Welle vor Kanagawa, nachgebaut mit Fuji, drei Booten und Kartusche | 3:2 |
 | `grosse-welle.html` | Brechende Welle im Holzschnitt-Stil | 3:2 |
 | `topo-alpen.html` | Höhenlinien in Gold und Kupfer auf Tiefgrün | 3:4 |
 
