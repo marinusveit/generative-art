@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Einzelbaum-Test</title>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+<script src="shared.js"></script>
+<style>
+  body { margin: 0; background: #000; display: flex; flex-direction: column; align-items: center; }
+  #ui { position: fixed; bottom: 16px; right: 16px; z-index: 10; font-family: monospace; color: rgba(180,200,160,0.7); display: flex; gap: 8px; }
+  #ui button { background: rgba(15,35,20,0.85); color: rgb(210,200,160); border: 1px solid rgba(180,170,130,0.3); padding: 6px 14px; cursor: pointer; font-family: monospace; font-size: 11px; border-radius: 2px; }
+  #ui button.active { background: rgba(40,80,40,0.85); border-color: rgba(180,200,130,0.6); }
+  #seed-display { position: fixed; top: 10px; left: 10px; font-size: 11px; opacity: 0.6; color: #aab; font-family: monospace; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <button onclick="setType('conifer')">Nadelbaum</button>
+  <button onclick="setType('deciduous')">Laubbaum</button>
+  <button onclick="setType('birch')">Birke</button>
+  <button onclick="setType('random')">Zufall</button>
+  <button onclick="Shared.regenerate(generate)">Neuer Seed</button>
+  <button onclick="Shared.saveHiRes('tree-solo', generate)">Save PNG</button>
+</div>
+<div id="seed-display"></div>
+<script>
+let lightSourceX, lightSourceY;
+let forcedType = 'random';
+
+function setup() {
+  Shared.state.W = min(windowWidth, 1200);
+  Shared.state.H = min(windowHeight, 900);
+  createCanvas(Shared.state.W, Shared.state.H);
+  pixelDensity(1);
+  Shared.setSeed(floor(random(999999)));
+  noLoop();
+  generate();
+}
+
+function setType(t) {
+  forcedType = t;
+  // Update button states
+  document.querySelectorAll('#ui button').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+  generate();
+}
+
+function generate() {
+  Shared.setSeed(Shared.state.seed);
+  document.getElementById('seed-display').textContent =
+    'SEED: ' + Shared.state.seed + ' | Typ: ' + forcedType;
+  redraw();
+}
+
+function draw() {
+  const W = Shared.state.W;
+  const H = Shared.state.H;
+
+  // Sanfter Hintergrund-Gradient (neutral, nicht ablenkend)
+  Shared.drawSkyGradient(W, H, 1, (t) => {
+    let r = lerp(28, 45, t);
+    let g = lerp(38, 65, pow(t, 0.8));
+    let b = lerp(30, 48, t);
+    return { r, g, b };
+  });
+
+  lightSourceX = W * 0.65;
+  lightSourceY = H * 0.05;
+
+  // Sanfter Lichtschein von oben
+  noStroke();
+  for (let i = 0; i < 15; i++) {
+    let a = map(i, 0, 15, 6, 0);
+    fill(60, 55, 35, a);
+    ellipse(lightSourceX, lightSourceY, 200 + i * 40, 80 + i * 20);
+  }
+
+  // Boden
+  let groundY = H * 0.82;
+  noStroke();
+  for (let y = groundY; y < H; y++) {
+    let t = (y - groundY) / (H - groundY);
+    fill(lerp(22, 14, t), lerp(38, 24, t), lerp(20, 12, t));
+    rect(0, y, W, 1);
+  }
+  // Gras-Textur
+  for (let x = 0; x < W; x += 3) {
+    let baseY = groundY + noise(x * 0.005) * 8;
+    for (let g = 0; g < 3; g++) {
+      let gh = random(5, 18);
+      let sway = sin(x * 0.04 + g) * 2;
+      stroke(28 + random(15), 55 + random(30), 28 + random(15), random(40, 100));
+      strokeWeight(0.4);
+      line(x + random(-1, 1), baseY, x + sway, baseY - gh);
+    }
+  }
+  noStroke();
+
+  // EINZELNER BAUM – mittig, groß
+  let treeH = H * 0.65;
+  let treeX = W * 0.5;
+  let treeY = groundY;
+
+  drawTree(treeX, treeY, treeH, 1.0, true);
+
+  // Seed-Info
+  Shared.drawGrain(W, H, 1, { maxAlpha: 3 });
+}
+
+// ══════════════════════════════════════════════
+// Ab hier: Baum-Code aus forest-circuit.html
+// ══════════════════════════════════════════════
+
+function daVinciWidth(parentW, numChildren) {
+  return parentW / sqrt(numChildren) * random(0.85, 1.05);
+}
+
+function drawTree(x, y, h, brightness, detailed) {
+  let treeType, maxDepth;
+  if (forcedType === 'random') {
+    let type = random();
+    if (type < 0.4) { treeType = 'conifer'; }
+    else if (type < 0.7) { treeType = 'deciduous'; }
+    else { treeType = 'birch'; }
+  } else {
+    treeType = forcedType;
+  }
+
+  maxDepth = floor(map(h, 100, 480, 6, 9));
+  let wind = random(-0.04, 0.04);
+
+  let tc = {
+    hueShift: random(-12, 12),
+    saturation: random(0.85, 1.15),
+    brightness: random(0.92, 1.08),
+    barkR: random(50, 75), barkG: random(35, 52), barkB: random(20, 35),
+    lightAngle: atan2(y - lightSourceY, x - lightSourceX),
+  };
+
+  let branches = [];
+  let leaves = [];
+
+  let trunkW = treeType === 'birch'
+    ? map(h, 100, 480, 5, 16)
+    : map(h, 100, 480, 6, treeType === 'deciduous' ? 22 : 20);
+  let initLen = treeType === 'birch' ? h * 0.25 : (treeType === 'conifer' ? h * 0.2 : h * 0.23);
+  let initAngle = -HALF_PI + wind * 0.3 + random(-0.03, 0.03);
+
+  growBranch(x, y, initAngle, initLen, trunkW, 0, maxDepth, treeType, tc, brightness, x, wind, branches, leaves, detailed);
+
+  // Roots for deciduous
+  if (treeType === 'deciduous' && detailed && h > 200) {
+    for (let r = 0; r < 4; r++) {
+      let side = (r - 1.5) * 0.8;
+      let rx = x + side * (trunkW + random(15, 35));
+      let ry = y + random(5, 18);
+      branches.push({ x1: x + side * trunkW * 0.3, y1: y, x2: rx, y2: ry,
+        r: tc.barkR * brightness, g: tc.barkG * brightness, bCol: tc.barkB * brightness,
+        a: 75, w1: trunkW * 0.35, w2: 1.5 });
+    }
+  }
+
+  // Pass 1: Branches
+  noStroke();
+  for (let b of branches) {
+    fill(b.r, b.g, b.bCol, b.a);
+    let dx = b.x2 - b.x1;
+    let dy = b.y2 - b.y1;
+    let len = sqrt(dx * dx + dy * dy);
+    if (len < 0.5) continue;
+    let px = -dy / len;
+    let py = dx / len;
+    let w1 = b.w1 || b.w;
+    let w2 = b.w2 !== undefined ? b.w2 : b.w * 0.7;
+
+    if (w1 > 2.5 && len > 5) {
+      let segs = max(3, floor(len / 6));
+      beginShape();
+      for (let i = 0; i <= segs; i++) {
+        let t = i / segs;
+        let mx = lerp(b.x1, b.x2, t);
+        let my = lerp(b.y1, b.y2, t);
+        let w = lerp(w1, w2, t);
+        let wobble = (noise(mx * 0.08 + my * 0.05 + b.x1) - 0.5) * w * 0.3;
+        vertex(mx + px * (w / 2 + wobble), my + py * (w / 2 + wobble));
+      }
+      for (let i = segs; i >= 0; i--) {
+        let t = i / segs;
+        let mx = lerp(b.x1, b.x2, t);
+        let my = lerp(b.y1, b.y2, t);
+        let w = lerp(w1, w2, t);
+        let wobble = (noise(mx * 0.08 + my * 0.05 + b.y1 + 99) - 0.5) * w * 0.3;
+        vertex(mx - px * (w / 2 + wobble), my - py * (w / 2 + wobble));
+      }
+      endShape(CLOSE);
+
+      // Bark texture
+      if (w1 > 5) {
+        stroke(b.r * 0.7, b.g * 0.7, b.bCol * 0.7, b.a * 0.15);
+        strokeWeight(0.3);
+        for (let k = 0; k < floor(len / 10); k++) {
+          let t = random(0.05, 0.95);
+          let mx = lerp(b.x1, b.x2, t);
+          let my = lerp(b.y1, b.y2, t);
+          let w = lerp(w1, w2, t) * 0.35;
+          line(mx + px * w * random(-0.8, 0.8), my + py * w * random(-0.8, 0.8),
+            mx + px * w * random(-0.8, 0.8) + dx / len * random(2, 6), my + py * w * random(-0.8, 0.8) + dy / len * random(2, 6));
+        }
+        noStroke();
+      }
+
+      // Birch lenticels
+      if (b.birchBark && w1 > 3) {
+        let numLenticels = floor(len / 7);
+        for (let k = 0; k < numLenticels; k++) {
+          let t = random(0.05, 0.95);
+          let mx = lerp(b.x1, b.x2, t);
+          let my = lerp(b.y1, b.y2, t);
+          let mw = lerp(w1, w2, t);
+          let markDark = random(0.4, 1.0);
+          fill(28 * brightness * markDark, 24 * brightness * markDark, 18 * brightness * markDark, random(35, 85));
+          let dashW = mw * random(0.4, 0.9);
+          let dashH = random(0.5, 1.5);
+          push();
+          translate(mx, my);
+          rotate(atan2(dy, dx));
+          rect(-dashH / 2, -dashW / 2, dashH, dashW);
+          pop();
+        }
+        if (w1 > 6) {
+          stroke(b.r * 1.1, b.g * 1.05, b.bCol * 0.95, 25);
+          strokeWeight(0.3);
+          for (let k = 0; k < floor(len / 18); k++) {
+            let t = random(0.1, 0.9);
+            let mx = lerp(b.x1, b.x2, t);
+            let my = lerp(b.y1, b.y2, t);
+            let mw = lerp(w1, w2, t);
+            let side = random() < 0.5 ? 1 : -1;
+            let sx = mx + px * mw * 0.45 * side;
+            let sy = my + py * mw * 0.45 * side;
+            noFill();
+            beginShape();
+            vertex(sx, sy);
+            vertex(sx + px * random(1, 3) * side, sy + py * random(1, 3) * side + random(-2, 0));
+            endShape();
+          }
+          noStroke();
+        }
+      }
+    } else {
+      beginShape();
+      vertex(b.x1 + px * w1 / 2, b.y1 + py * w1 / 2);
+      vertex(b.x1 - px * w1 / 2, b.y1 - py * w1 / 2);
+      vertex(b.x2 - px * w2 / 2, b.y2 - py * w2 / 2);
+      vertex(b.x2 + px * w2 / 2, b.y2 + py * w2 / 2);
+      endShape(CLOSE);
+    }
+  }
+
+  // Pass 2: Leaves
+  leaves.sort((a, b) => a.a - b.a);
+  noStroke();
+  for (let l of leaves) {
+    fill(l.r, l.g, l.bCol, l.a);
+    if (l.angle !== undefined && !l.teardrop) {
+      let s2 = l.s * 0.5;
+      let ca = cos(l.angle), sa = sin(l.angle);
+      let px = -sa * s2 * 0.55, py = ca * s2 * 0.55;
+      quad(l.x + ca * s2, l.y + sa * s2, l.x + px, l.y + py,
+        l.x - ca * s2 * 0.6, l.y - sa * s2 * 0.6, l.x - px, l.y - py);
+    } else if (l.teardrop) {
+      let s2 = l.s * 0.55;
+      let ca = cos(l.angle2), sa = sin(l.angle2);
+      let px = -sa * s2 * 0.45, py = ca * s2 * 0.45;
+      quad(l.x + ca * s2 * 1.2, l.y + sa * s2 * 1.2, l.x + px * 0.9, l.y + py * 0.9,
+        l.x - ca * s2 * 0.4, l.y - sa * s2 * 0.4, l.x - px * 0.9, l.y - py * 0.9);
+    } else {
+      circle(l.x, l.y, l.s);
+    }
+  }
+
+  // Pass 3: Canopy fill – scatter extra leaves throughout the crown area
+  let bright = brightness; // alias for fill code
+  if (branches.length > 3 && treeType !== 'conifer') {
+    // Find crown bounds from ALL branch endpoints (not just leaves)
+    let minLX = Infinity, maxLX = -Infinity, minLY = Infinity, maxLY = -Infinity;
+    for (let b of branches) {
+      // Only use upper half of tree for canopy bounds
+      if (b.y2 < y - h * 0.08) {
+        if (b.x2 < minLX) minLX = b.x2;
+        if (b.x2 > maxLX) maxLX = b.x2;
+        if (b.y2 < minLY) minLY = b.y2;
+        if (b.y2 > maxLY) maxLY = b.y2;
+      }
+    }
+    if (minLX === Infinity) { minLX = x - h*0.3; maxLX = x + h*0.3; minLY = y - h*0.8; maxLY = y - h*0.15; }
+    let crownW = maxLX - minLX;
+    let crownH = maxLY - minLY;
+    let cx = (minLX + maxLX) / 2;
+    let cy = (minLY + maxLY) / 2;
+    // Fill the crown with leaves – area proportional
+    let crownArea = crownW * crownH;
+    let fillCount = floor(crownArea / 2); // very dense canopy fill
+    fillCount = min(fillCount, 4000); // performance cap
+    for (let j = 0; j < fillCount; j++) {
+      // Soft elliptical distribution – natural canopy shape
+      let angle = random(TWO_PI);
+      let r = pow(random(), 0.6); // gentler falloff = more spread out
+      let fx = cx + cos(angle) * r * crownW * 0.55;
+      let fy = cy + sin(angle) * r * crownH * 0.5 - crownH * 0.06;
+      
+      let ls = random(2.8, 6.5);
+      let lightFactor = (fx > x) ? random(1.05, 1.15) : random(0.85, 0.95);
+      if (treeType === 'deciduous') {
+        let gVal = (52 * bright + random(14, 38) + tc.hueShift) * tc.saturation * lightFactor;
+        let rVal = (16 * bright + 8) * tc.brightness;
+        let bVal = (12 * bright + 4) * tc.brightness;
+        let ang = random(-PI, PI);
+        fill(rVal, gVal, bVal, random(80, 200) * bright);
+        let s2 = ls * 0.5;
+        let ca = cos(ang), sa = sin(ang);
+        let ppx = -sa * s2 * 0.55, ppy = ca * s2 * 0.55;
+        quad(fx + ca * s2, fy + sa * s2, fx + ppx, fy + ppy,
+          fx - ca * s2 * 0.6, fy - sa * s2 * 0.6, fx - ppx, fy - ppy);
+      } else { // birch
+        let gVal = (55 * bright + random(18, 40) + tc.hueShift) * tc.saturation * lightFactor;
+        let rVal = (25 * bright + 12) * tc.brightness;
+        fill(rVal, gVal, (18 * bright + 4) * tc.brightness, random(75, 180) * bright);
+        let s2 = ls * 0.55;
+        let ang = random(-PI, PI);
+        let ca = cos(ang), sa = sin(ang);
+        let ppx = -sa * s2 * 0.45, ppy = ca * s2 * 0.45;
+        quad(fx + ca * s2 * 1.2, fy + sa * s2 * 1.2, fx + ppx * 0.9, fy + ppy * 0.9,
+          fx - ca * s2 * 0.4, fy - sa * s2 * 0.4, fx - ppx * 0.9, fy - ppy * 0.9);
+      }
+    }
+  }
+
+  // Shadow under tree
+  noStroke();
+  fill(8, 16, 8, 20);
+  ellipse(x, y + 5, h * 0.5, 12);
+}
+
+// ─── Recursive Branch Growth (same as forest-circuit) ───
+function growBranch(x, y, angle, len, width, depth, maxDepth, treeType, tc, bright, treeX, wind, branches, leaves, detailed) {
+  if (depth > maxDepth || len < 1.5 || width < 0.25) return;
+
+  let correctedAngle = angle;
+  let isBirchTip = (treeType === 'birch' && depth >= maxDepth - 1);
+  if (sin(correctedAngle) > 0.1 && !isBirchTip) {
+    let correction = (sin(correctedAngle) - 0.1) * 0.35;
+    correctedAngle -= correction;
+  } else if (isBirchTip && sin(correctedAngle) > 0.4) {
+    correctedAngle -= (sin(correctedAngle) - 0.4) * 0.25;
+  }
+
+  let endX = x + cos(correctedAngle) * len;
+  let endY = y + sin(correctedAngle) * len;
+  let endW = width * 0.7;
+
+  let bR, bG, bB, bA;
+  if (treeType === 'birch') {
+    let barkBase = bright * bright;
+    let depthT = depth / maxDepth;
+    bR = lerp(40, min(155, 125 + depth * 4), barkBase) * lerp(1.0, 0.7, depthT);
+    bG = lerp(35, min(145, 115 + depth * 3), barkBase) * lerp(0.95, 0.68, depthT);
+    bB = lerp(28, min(125, 95 + depth * 2), barkBase) * lerp(0.88, 0.65, depthT);
+    if (depth <= 1) { bR += 8 * barkBase; bG += 2 * barkBase; }
+    bA = lerp(240, 85, depthT);
+  } else if (treeType === 'conifer') {
+    bR = tc.barkR * bright * 1.05 + depth * 3 + random(0, 8);
+    bG = tc.barkG * bright * 1.0 + depth * 2.2 + random(0, 6);
+    bB = tc.barkB * bright * 1.0 + depth * 1.5 + random(0, 5);
+    bA = lerp(255, 110, depth / maxDepth) * bright;
+  } else {
+    bR = tc.barkR * bright * 1.1 + depth * 3.5;
+    bG = tc.barkG * bright * 1.05 + depth * 2.5;
+    bB = tc.barkB * bright * 1.0 + depth * 1.8;
+    bA = lerp(255, 130, depth / maxDepth);
+  }
+
+  branches.push({
+    x1: x, y1: y, x2: endX, y2: endY,
+    r: bR, g: bG, bCol: bB, a: bA,
+    w1: width, w2: endW,
+    birchBark: treeType === 'birch'
+  });
+
+  if (treeType === 'conifer' && depth === 0 && detailed && len > 20) {
+    for (let m = 0; m < 5; m++) {
+      leaves.push({
+        x: x - width / 2 + random(-1, 3),
+        y: y - random(len * 0.1, len * 0.4),
+        r: 25 + tc.hueShift * 0.5, g: 80 * bright, bCol: 32,
+        a: random(25, 50), s: random(2, 6)
+      });
+    }
+  }
+
+  // Leaves along branches AND at tips – start early for full canopy
+  let leafStart = treeType === 'conifer' ? max(2, maxDepth - 3) : max(1, maxDepth - 5);
+  if (depth >= leafStart) {
+    let depthRatio = (depth - leafStart) / max(1, maxDepth - leafStart);
+    // More leaves at deeper (outer) branches, but SOME on inner branches too
+    let density;
+    if (depthRatio > 0.8) density = floor(random(22, 44));
+    else if (depthRatio > 0.6) density = floor(random(16, 30));
+    else if (depthRatio > 0.3) density = floor(random(10, 20));
+    else density = floor(random(5, 12));
+    // Spread proportional to branch length for natural distribution
+    let spread = len * 0.65;
+
+    // Also scatter some leaves along the branch, not just at the tip
+    for (let j = 0; j < density; j++) {
+      let branchT = random(0.3, 1.0); // position along branch (0.3-1.0 = mid to tip)
+      let bx = lerp(x, endX, branchT);
+      let by = lerp(y, endY, branchT);
+      let lx = bx + random(-spread, spread);
+      let ly = by + random(-spread * 0.8, spread * 0.5);
+      let ls = random(2.0, 5.5) * min(1.2, bright + 0.5);
+      let lightFactor = (lx > treeX) ? random(1.05, 1.2) : random(0.8, 0.95);
+
+      if (treeType === 'conifer') {
+        let gVal = (48 * bright + random(14, 38) + tc.hueShift) * tc.saturation * lightFactor;
+        let rVal = (14 * bright + 10 + max(0, tc.hueShift * 0.3)) * tc.brightness;
+        let bVal = (12 * bright + 5 - max(0, tc.hueShift * 0.15)) * tc.brightness;
+        leaves.push({ x: lx, y: ly, r: rVal, g: gVal, bCol: bVal, a: random(90, 210) * bright, s: ls });
+      } else if (treeType === 'deciduous') {
+        let heightBoost = max(0, (endY - ly) * 0.12);
+        let gVal = (52 * bright + random(14, 38) + tc.hueShift + heightBoost) * tc.saturation * lightFactor;
+        let rVal = (16 * bright + 8 + max(0, tc.hueShift * 0.3)) * tc.brightness;
+        let bVal = (12 * bright + 4 - max(0, tc.hueShift * 0.2)) * tc.brightness;
+        if (random() < 0.12) gVal *= random(0.75, 0.88);
+        if (random() < 0.12) gVal *= random(1.1, 1.25);
+        leaves.push({ x: lx, y: ly, r: rVal, g: gVal, bCol: bVal, a: random(80, 200) * bright, s: ls,
+          angle: correctedAngle + random(-0.5, 0.5) });
+      } else {
+        let gVal = (55 * bright + random(18, 40) + tc.hueShift) * tc.saturation * lightFactor;
+        let rVal = (25 * bright + 12) * tc.brightness;
+        if (random() < 0.08) { rVal *= 1.8; gVal *= 0.85; }
+        leaves.push({ x: lx, y: ly,
+          r: rVal, g: gVal, bCol: (18 * bright + 4) * tc.brightness,
+          a: random(65, 160) * bright, s: ls * 1.1,
+          teardrop: true, angle2: correctedAngle + random(-0.7, 0.7) + HALF_PI });
+      }
+    }
+  }
+
+  if (depth >= maxDepth) return;
+
+  // Midpoint branching
+  if (depth > 0 && depth < maxDepth - 2 && random() < 0.4) {
+    let mt = random(0.35, 0.65);
+    let mx = lerp(x, endX, mt);
+    let my = lerp(y, endY, mt);
+    let mW = lerp(width, endW, mt) * random(0.3, 0.5);
+    let side = random() < 0.5 ? -1 : 1;
+    let mAngle = correctedAngle + side * random(0.45, 0.85);
+    growBranch(mx, my, mAngle, len * random(0.25, 0.45), mW, depth + 2, maxDepth,
+      treeType, tc, bright, treeX, wind, branches, leaves, detailed);
+  }
+
+  if (treeType === 'conifer') {
+    growConiferChildren(endX, endY, correctedAngle, len, endW, depth, maxDepth, tc, bright, treeX, wind, branches, leaves, detailed);
+  } else if (treeType === 'deciduous') {
+    growDeciduousChildren(endX, endY, correctedAngle, len, endW, depth, maxDepth, tc, bright, treeX, wind, branches, leaves, detailed);
+  } else {
+    growBirchChildren(endX, endY, correctedAngle, len, endW, depth, maxDepth, tc, bright, treeX, wind, branches, leaves, detailed);
+  }
+}
+
+function growConiferChildren(x, y, angle, len, parentW, depth, maxDepth, tc, bright, treeX, wind, branches, leaves, detailed) {
+  let mainAngle = angle + random(-0.08, 0.08);
+  let mainW = parentW * 0.85;
+  growBranch(x, y, mainAngle, len * random(0.7, 1.1), mainW, depth + 1, maxDepth, 'conifer', tc, bright, treeX, wind, branches, leaves, detailed);
+  let pairs = floor(random(1, 3));
+  let spreadAngle = depth <= 1 ? 0.3 : 0.8;
+  for (let i = 0; i < pairs; i++) {
+    let spreadMag = random(spreadAngle * 0.6, spreadAngle * 1.4);
+    let jitter = random(-0.08, 0.08);
+    let childW = daVinciWidth(parentW, pairs * 2 + 1);
+    let childLen = len * random(0.35, 0.8);
+    growBranch(x, y, angle - spreadMag + jitter, childLen * random(0.85, 1.15), childW,
+      depth + 1, maxDepth, 'conifer', tc, bright, treeX, wind, branches, leaves, detailed);
+    growBranch(x, y, angle + spreadMag + random(-0.08, 0.08), childLen * random(0.85, 1.15), childW,
+      depth + 1, maxDepth, 'conifer', tc, bright, treeX, wind, branches, leaves, detailed);
+  }
+}
+
+function growDeciduousChildren(x, y, angle, len, parentW, depth, maxDepth, tc, bright, treeX, wind, branches, leaves, detailed) {
+  let numBranches = depth < 2 ? floor(random(2, 4)) : floor(random(2, 3));
+  let spreadA = depth <= 1 ? random(0.3, 0.5) : random(0.45, 0.7);
+  let jitterRange = depth > 3 ? 0.35 : 0.22;
+  let jitters = [];
+  for (let i = 0; i < numBranches; i++) jitters.push(random(-jitterRange, jitterRange));
+  if (depth < 2 && numBranches >= 2) {
+    let sharedJitter = random(-jitterRange * 0.5, jitterRange * 0.5);
+    jitters[0] = sharedJitter;
+    jitters[1] = -sharedJitter;
+  }
+  for (let i = 0; i < numBranches; i++) {
+    let baseOffset = (i - (numBranches - 1) / 2) * spreadA;
+    let cAngle = angle + baseOffset + jitters[i];
+    let childW = daVinciWidth(parentW, numBranches);
+    let childLen = len * random(0.55, 0.95);
+    growBranch(x, y, cAngle, childLen, childW, depth + 1, maxDepth, 'deciduous', tc, bright, treeX, wind, branches, leaves, detailed);
+  }
+}
+
+function growBirchChildren(x, y, angle, len, parentW, depth, maxDepth, tc, bright, treeX, wind, branches, leaves, detailed) {
+  let numBranches = depth < 1 ? floor(random(3, 5)) : (depth < 3 ? floor(random(2, 4)) : floor(random(2, 3)));
+  let spreadA = random(0.3, 0.5);
+  let jitterRange = depth > 3 ? 0.45 : 0.3;
+  let jitters = [];
+  for (let i = 0; i < numBranches; i++) jitters.push(random(-jitterRange, jitterRange));
+  if (depth < 2 && numBranches >= 2) {
+    let sharedJitter = random(-jitterRange * 0.5, jitterRange * 0.5);
+    jitters[0] = sharedJitter;
+    jitters[1] = -sharedJitter;
+  }
+  for (let i = 0; i < numBranches; i++) {
+    let baseOffset = (i - (numBranches - 1) / 2) * spreadA;
+    let cAngle = angle + baseOffset + jitters[i];
+    if (depth >= maxDepth - 1) cAngle += random(0.05, 0.2);
+    let childW = daVinciWidth(parentW, numBranches);
+    growBranch(x, y, cAngle, len * random(0.5, 0.9), childW, depth + 1, maxDepth, 'birch', tc, bright, treeX, wind, branches, leaves, detailed);
+  }
+}
+
+function keyPressed() {
+  if (key === ' ') Shared.regenerate(generate);
+  if (key === 's' || key === 'S') Shared.saveHiRes('tree-solo', generate);
+  if (key === '1') setType('conifer');
+  if (key === '2') setType('deciduous');
+  if (key === '3') setType('birch');
+  if (key === '0') setType('random');
+}
+</script>
+</body>
+</html>
