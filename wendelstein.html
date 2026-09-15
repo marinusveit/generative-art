@@ -392,17 +392,24 @@ function summitDetails(W, H, L) {
   line(mx + 1.5, my - mh * 0.62, mx - W * 0.017, my + H * 0.004);
   line(mx + 1.5, my - mh * 0.62, mx + W * 0.019, my + H * 0.005);
 
-  // Sternwartenkuppel: kleines Häuschen mit Halbkugel, links vom Mast
+  // Sternwarte: heller, fest im Fels sitzender Rundbau mit klarer Kuppel.
+  // Die frühere dunkle Kabinenform las sich fälschlich wie eine Gondel.
   const dx = px - W * 0.030;
   const dy = wallY(dx, W, H, L) + 1;
-  const dr = W * 0.0145;
-  noStroke();
-  fill(withA(ink, 225));
-  rect(dx - dr * 0.62, dy - dr * 0.52, dr * 1.24, dr * 0.62);
-  fill(withA(lerpColor(color(PAL.paper), color(PAL.rock), 0.34), 240));
-  arc(dx, dy - dr * 0.50, dr * 1.5, dr * 1.5, PI, TWO_PI, CHORD);
-  fill(withA(ink, 150));
-  rect(dx - dr * 0.10, dy - dr * 1.20, dr * 0.20, dr * 0.70);
+  const dr = W * 0.0155;
+  const dome = lerpColor(color(PAL.paper), color(PAL.rock), 0.22);
+  stroke(withA(ink, 175));
+  strokeWeight(0.8);
+  fill(withA(dome, 245));
+  rect(dx - dr * 0.70, dy - dr * 0.48, dr * 1.40, dr * 0.48);
+  arc(dx, dy - dr * 0.47, dr * 1.40, dr * 1.34, PI, TWO_PI, CHORD);
+  // Schmaler Beobachtungsspalt folgt der Rundung, statt als dunkler Block
+  // über die Kuppel hinauszuragen.
+  stroke(withA(ink, 145));
+  strokeWeight(1.1);
+  line(dx + dr * 0.10, dy - dr * 1.10, dx + dr * 0.18, dy - dr * 0.49);
+  strokeWeight(0.7);
+  line(dx - dr * 0.70, dy - dr * 0.19, dx + dr * 0.70, dy - dr * 0.19);
 
   // Gipfelkreuz als winziger Strich auf dem höchsten Punkt
   stroke(withA(ink, 190));
@@ -974,9 +981,11 @@ function generate(W, H) {
   valleyHaze(W, H, L, 34);
   treeLine(W, H, L);
   const top = meadowGround(W, H, L);
+  // Die flächige Wiesenstruktur liegt hinter den gesetzten Motiven. So laufen
+  // keine zufälligen Halme mehr über Fassade, Fenster, Dach oder Zaun.
+  meadowGrass(W, H, L, top);
   farmstead(W, H, L);
   fence(W, H, L);
-  meadowGrass(W, H, L, top);
   orchardTree(W, H, L);
   Poster.vignette(W, H, { strength: 16, color: PAL.fir, steps: 26 });
   Poster.paperFibers(W, H, { alpha: 6, cell: 6 });

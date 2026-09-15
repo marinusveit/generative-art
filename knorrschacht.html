@@ -430,29 +430,29 @@ function shaftXAt(y) {
 }
 
 function drawMine(W, H) {
-  const w = 7.5;
+  const w = 6.2;
   const last = SEAMS[SEAMS.length - 1];
   const bottom = (last ? curveY(last.ys, shaftXAt(curveY(last.ys, SHAFT.x))) : H * 0.85) + 28;
 
-  // Sohlen: die Querstrecke läuft leicht wellig unter dem Flöz her und endet
-  // in einem kleinen Abbauraum, der ins Flöz aufbricht.
+  // Sohlen: schmale, leicht wellige Förderstrecken folgen der Unterkante des
+  // Flözes. Am Ende fächern kurze Abbauschlitze in die Kohle auf; die früheren
+  // quadratischen Kammern wirkten im Maßstab wie angehängte Kästen.
   let side = random() < 0.5 ? -1 : 1;
   for (let i = 0; i < SEAMS.length; i++) {
     const s = SEAMS[i];
     const seamFloor = s.bottom || s.ys;
-    const len = random(105, 215);
-    const th = 4.5;
+    const len = random(120, 205);
+    const th = 3.2;
     const nz = random(100);
     const yAt = function (x) {
-      return curveY(seamFloor, constrain(x, 0, W)) + 6
-        + (noise(x * 0.011 + nz, 6.4) - 0.5) * 7;
+      return curveY(seamFloor, constrain(x, 0, W)) + 2.2
+        + (noise(x * 0.012 + nz, 6.4) - 0.5) * 3.0;
     };
-    // Die Strecke weitet sich zum Ende hin zu einem kleinen Abbauraum
-    const room = random(0.80, 0.86);
+    const room = random(0.87, 0.92);
     const heightAt = function (t) {
       if (t < room) return th;
       const u = (t - room) / (1 - room);
-      return th + (9 + 4 * noise(u * 3 + nz, 2.2)) * Math.pow(4 * u * (1 - u), 0.55);
+      return th + 4.2 * Math.pow(4 * u * (1 - u), 0.72);
     };
     const x0 = shaftXAt(yAt(SHAFT.x));
     const pts = [];
@@ -463,19 +463,30 @@ function drawMine(W, H) {
     noStroke();
     fill(PAL.coal);
     beginShape();
-    for (const p of pts) vertex(p[0], p[1] - (p[2] - th) * 0.65);
-    for (let k = pts.length - 1; k >= 0; k--) vertex(pts[k][0], pts[k][1] + pts[k][2] * 0.55);
+    for (const p of pts) vertex(p[0], p[1] - p[2] * 0.48);
+    for (let k = pts.length - 1; k >= 0; k--) vertex(pts[k][0], pts[k][1] + pts[k][2] * 0.52);
     endShape(CLOSE);
 
-    // Schmaler Aufbruch aus dem Abbauraum ins Flöz
-    const e = pts[Math.round(pts.length * 0.90)];
-    const top = curveY(s.ys, constrain(e[0], 0, W)) + 3;
+    // Helle Sohlkante: sehr fein, aber genug, um die Strecke vom Flöz zu lösen.
+    noFill();
+    stroke(Poster.rgba(PAL.ocher, 105));
+    strokeWeight(0.55);
     beginShape();
-    vertex(e[0] - 1.9, top);
-    vertex(e[0] + 1.9, top);
-    vertex(e[0] + 2.4 + (noise(nz, 4.4) - 0.5) * 2, e[1]);
-    vertex(e[0] - 2.4, e[1]);
-    endShape(CLOSE);
+    for (const p of pts) vertex(p[0], p[1] + p[2] * 0.18);
+    endShape();
+
+    // Zwei schlanke Abbauschlitze verbinden die Strecke organisch mit dem Flöz.
+    const e = pts[Math.round(pts.length * 0.91)];
+    const seamMid = lerp(curveY(s.ys, constrain(e[0], 0, W)),
+                         curveY(seamFloor, constrain(e[0], 0, W)), 0.52);
+    stroke(PAL.coal);
+    strokeCap(ROUND);
+    strokeWeight(3.0);
+    line(e[0], e[1], e[0] + side * 2.2, seamMid);
+    strokeWeight(1.8);
+    line(e[0] + side * 1.4, lerp(e[1], seamMid, 0.58),
+         e[0] + side * random(6, 10), seamMid + random(-3, 3));
+    noStroke();
     side = -side;
   }
 
@@ -495,10 +506,11 @@ function drawMine(W, H) {
   // Sumpf unter der letzten Sohle
   const bx = shaftXAt(bottom);
   rect(bx - w * 0.85, bottom - 5, w * 1.7, 7);
-  // Feine Sprossen lassen den Schacht als Bauwerk statt als Balken lesen
-  stroke(Poster.rgba(PAL.ocher, 105));
-  strokeWeight(0.5);
-  for (let y = SHAFT.y + 14; y < bottom - 8; y += 17) {
+  // Regelmäßige hölzerne Einstriche lassen den Schacht als ausgebautes
+  // Bauwerk statt als schwarzen Balken lesen.
+  stroke(Poster.rgba(PAL.ocher, 145));
+  strokeWeight(0.75);
+  for (let y = SHAFT.y + 12; y < bottom - 8; y += 14) {
     const cx = shaftXAt(y);
     line(cx - w / 2 + 0.7, y, cx + w / 2 - 0.7, y);
   }

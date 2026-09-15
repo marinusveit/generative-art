@@ -22,24 +22,24 @@
 
   <script>
 // ============================================================
-// Hopfengarten – Randreihe im Abendlicht über einer gemähten Wiese
+// Hopfengarten – Hopfengasse im Abendlicht über einer gemähten Wiese
 // ============================================================
 
 const PAL = {
-  paper:  '#f6ecd6',   // helles warmes Papier, Himmel und Licht
-  copper: '#b06730',   // Braukupfer, Sonne und Drahtanker
-  hop:    '#7d9440',   // Hopfengrün
-  earth:  '#4a3a26',   // gebrochenes Braun, tiefste Werte am Wandfuß
+  paper:  '#f6ead2',   // helles warmes Papier, Himmel und Licht
+  copper: '#b2672f',   // Braukupfer, Sonne und Drahtanker
+  hop:    '#6d8738',   // sattes Hopfengrün
+  earth:  '#403322',   // gebrochenes Braun, tiefste Werte am Wandfuß
 };
 
-// Kameramodell in Metern. Der Betrachter steht neben dem Garten, die Reihe
-// läuft schräg von vorn rechts zum Fluchtpunkt im linken Bilddrittel.
+// Kameramodell in Metern. Der Betrachter steht in einer breiten Hopfengasse;
+// beide Reihen laufen zum Fluchtpunkt im linken Bilddrittel.
 const EYE = 1.65;        // Augenhöhe
 const POLE_H = 6.3;      // Höhe der Hopfenstangen
 const ROW_X = 7.0;       // seitlicher Abstand des Betrachters zur Reihe
-const POLE_GAP = 3.2;    // Abstand der Stangen in der Reihe
-const Z_NEAR = 8.0;      // Tiefe der vordersten Stange
-const N_DEPTH = 22;      // Stangen der Reihe
+const POLE_GAP = 2.0;    // Abstand der einzelnen Hopfenpflanzen in der Reihe
+const Z_NEAR = 8.0;      // Tiefe der vordersten Pflanze
+const N_DEPTH = 34;      // Pflanzen der Reihe; Tragstangen stehen nur an jeder fünften
 const HORIZON = 0.42;    // Höhe des Fluchtpunkts, Anteil der Bildhöhe
 
 let cam;                 // { f, vpX, hy, sunX, sunY, W }
@@ -53,10 +53,10 @@ function setup() {
 function zAt(i) { return Z_NEAR + i * POLE_GAP; }
 
 /** Stangenfuß, -spitze und Maßstab in Tiefe z. */
-function proj(z) {
+function proj(z, rowX = ROW_X) {
   const k = cam.f / z;
   return {
-    x: cam.vpX + k * ROW_X,
+    x: cam.vpX + k * rowX,
     foot: cam.hy + k * EYE,
     top: cam.hy + k * (EYE - POLE_H),
     k: k,
@@ -84,7 +84,7 @@ function haze() { return lerpColor(color(PAL.paper), color(PAL.copper), 0.22); }
 function skyTone(t) {
   const high = lerpColor(color(PAL.paper), color(PAL.copper), 0.14);
   const mid = lerpColor(color(PAL.paper), color(PAL.copper), 0.07);
-  const low = lerpColor(color(PAL.paper), color(PAL.copper), 0.30);
+  const low = lerpColor(color(PAL.paper), color(PAL.copper), 0.40);
   return t < 0.55 ? lerpColor(high, mid, t / 0.55)
     : lerpColor(mid, low, Math.pow((t - 0.55) / 0.45, 1.4));
 }
@@ -149,8 +149,8 @@ function drawSky(W, H) {
     fill(red(halo), green(halo), blue(halo), 110 * (1 - t) * (1 - t));
     circle(cam.sunX, cam.sunY, H * 0.19 * t);
   }
-  fill(lerpColor(color(PAL.paper), color(255), 0.75));
-  circle(cam.sunX, cam.sunY, H * 0.038);
+  fill(lerpColor(color(PAL.paper), color(255), 0.82));
+  circle(cam.sunX, cam.sunY, H * 0.052);
 }
 
 /** Zwei flache Hügelrücken am Horizont, sehr blass. */
@@ -219,9 +219,11 @@ function drawMeadow(W, H) {
       t => (useLight ? 56 : 40) * (0.40 + 0.60 * Math.pow(t, 0.7)));
   }
 
-  // Schattenband am Fuß der Hopfenwand
+  // Schattenbänder an den Füßen beider Hopfenwände
   meadowBand(ROW_X - 0.9, ROW_X + 0.4, zFar, zNear, color(PAL.earth),
     t => 8 + t * 30);
+  meadowBand(-ROW_X - 0.4, -ROW_X + 0.9, zFar, zNear, color(PAL.earth),
+    t => 7 + t * 24);
 
   // Grasbüschel, nach vorn größer und etwas dichter
   strokeCap(ROUND);
@@ -250,7 +252,7 @@ function drawMeadow(W, H) {
 function leaf(x, y, size, ang, col) {
   noStroke();
   fill(col);
-  if (size < 8) { ellipse(x, y, size * 1.05, size * 0.92); return; }
+  if (size < 5.5) { ellipse(x, y, size * 1.05, size * 0.92); return; }
   push();
   translate(x, y);
   rotate(ang);
@@ -287,25 +289,26 @@ function hopCone(x, y, size, col, edge) {
  * Laubsäule an einer Stange: Umriss aus Rauschen, oben ausgefranst, gefüllt
  * mit Blattbüscheln in drei Grüntönen. Das Licht kommt von der Sonne links.
  */
-function drawColumn(H, z, seedOff) {
-  const p = proj(z);
+function drawColumn(H, z, seedOff, rowX) {
+  const p = proj(z, rowX);
   const d = depthOf(p.k);
   const span = p.foot - p.top;
-  const half = p.k * 0.55 * (0.86 + noise(seedOff * 0.31, 9.2) * 0.34);
+  const half = p.k * 0.64 * (0.82 + noise(seedOff * 0.31, 9.2) * 0.38);
   if (p.x - half > cam.W + 40 || p.x + half < -40) return;
 
   const tLo = constrain((p.foot - (H + 60)) / span, 0, 1);
   const tHi = constrain((p.foot + 60) / span, 0, 1);
   if (tHi - tLo < 0.01) return;
 
-  // Umriss: unabhängige Halbbreiten, oben eine ausgefranste Krone
+  // Umriss: Hopfen bleibt am Kronendraht breit und endet nicht in einer
+  // Zypressenspitze. Tiefe Einzüge und ein schmaler Fuß gliedern die Rebe.
   const wAt = (t, sgn) => {
-    const n = Poster.fbm(seedOff + (sgn > 0 ? 0 : 60) + t * 4.0, 5.1, 4);
-    const fine = noise(seedOff * 0.7 + t * 16.0, sgn > 0 ? 2.3 : 8.9) - 0.5;
-    const foot = Math.min(1, t / 0.08);
-    const crown = t < 0.70 ? 1
-      : 1 - Math.pow((t - 0.70) / 0.30, 1.3) * (0.55 + fine * 1.2);
-    return half * (0.42 + 0.78 * n + fine * 0.30) * foot * Math.max(0.05, crown);
+    const n = Poster.fbm(seedOff + (sgn > 0 ? 0 : 60) + t * 5.1, 5.1, 4);
+    const fine = noise(seedOff * 0.7 + t * 18.0, sgn > 0 ? 2.3 : 8.9) - 0.5;
+    const foot = Math.min(1, t / 0.14);
+    const crown = t < 0.90 ? 1 : lerp(1, 0.52, Math.pow((t - 0.90) / 0.10, 0.75));
+    const middle = 0.86 + 0.18 * Math.exp(-Math.pow((t - 0.62) / 0.30, 2));
+    return half * (0.28 + 0.78 * n + fine * 0.38) * foot * crown * middle;
   };
   const yAt = t => p.foot - span * t;
 
@@ -319,40 +322,53 @@ function drawColumn(H, z, seedOff) {
     fill(red(soil), green(soil), blue(soil), 16 * l * 0.5);
     ellipse(p.x, p.foot, half * (1.4 + l * 0.5), p.k * (0.10 + l * 0.06));
   }
-  for (let seg = 0; seg < 10; seg++) {
-    const ta = lerp(tLo, tHi, seg / 10), tb = lerp(tLo, tHi, (seg + 1) / 10);
+  // Keine geschlossene Säule: versetzte Laubpakete lassen tiefe Lücken und
+  // den rankenden Mittelfaden sichtbar. Das nimmt der Reihe den Formschnitt.
+  for (let seg = 0; seg < 15; seg++) {
+    const ta = lerp(tLo, tHi, seg / 15), tb = lerp(tLo, tHi, (seg + 1) / 15);
+    const gap = noise(seedOff * 0.17 + seg * 0.73, 12.4);
+    if (gap < 0.20 && seg > 1 && seg < 14) continue;
     const mott = Poster.fbm(seedOff * 0.05 + ta * 5.5, 3.7, 3) - 0.5;
-    fill(lerpColor(body, faded(G[1], d), constrain(0.4 + mott * 1.1, 0, 1)));
+    const c = lerpColor(body, faded(G[1], d), constrain(0.4 + mott * 1.1, 0, 1));
+    fill(red(c), green(c), blue(c), 115 + d * 105);
+    const insetL = lerp(0.48, 0.92, noise(seedOff + seg * 1.3, 20.1));
+    const insetR = lerp(0.48, 0.92, noise(seedOff + seg * 1.7, 31.7));
     beginShape();
     for (let j = 0; j <= 5; j++) {
       const t = lerp(ta, tb, j / 5);
-      vertex(p.x - wAt(t, -1), yAt(t));
+      vertex(p.x - wAt(t, -1) * insetL, yAt(t));
     }
     for (let j = 5; j >= 0; j--) {
       const t = lerp(ta, tb, j / 5);
-      vertex(p.x + wAt(t, 1), yAt(t));
+      vertex(p.x + wAt(t, 1) * insetR, yAt(t));
     }
     endShape(CLOSE);
   }
 
-  // Stange nur dort, wo das Laub eine Lücke lässt
-  const poleW = Math.max(0.5, p.k * 0.075);
-  const poleC = faded(lerpColor(lerpColor(color(PAL.earth), color(PAL.hop), 0.45),
-    color(PAL.copper), 0.08), d);
-  for (let j = 0; j < 22; j++) {
-    const t0 = lerp(tLo, tHi, j / 22), t1 = lerp(tLo, tHi, (j + 1) / 22);
-    if (d > 0.62 || noise(seedOff * 0.13 + j * 0.44, 7.7) < 0.78) continue;
-    fill(poleC);
-    rect(p.x - poleW * 0.5, yAt(t1), poleW, yAt(t0) - yAt(t1) + 1);
+  // Dünner Kokosfaden und zwei unregelmäßige Haupttriebe hinter dem Laub.
+  const vineC = faded(lerpColor(color(PAL.earth), color(PAL.hop), 0.32), d);
+  noFill();
+  strokeCap(ROUND);
+  for (let v = -1; v <= 1; v++) {
+    stroke(red(vineC), green(vineC), blue(vineC), 65 + d * 90);
+    strokeWeight(Math.max(0.35, p.k * (v === 0 ? 0.010 : 0.006)));
+    beginShape();
+    for (let j = 0; j <= 18; j++) {
+      const t = lerp(tLo, tHi, j / 18);
+      const curl = (noise(seedOff + v * 19, t * 5.2) - 0.5) * wAt(t, v || 1) * 0.30;
+      vertex(p.x + curl + v * half * 0.09, yAt(t));
+    }
+    endShape();
   }
+  noStroke();
 
   // Laub in Büscheln; drei Grüntöne, zur Sonne hin die hellsten
-  const leafSize = p.k * 0.085;
+  const leafSize = p.k * 0.125;
   const area = tHi - tLo;
-  const detail = constrain(leafSize / 6, 0.30, 1);
-  const tufts = Math.round(150 * area * detail);
-  const coneC = faded(lerpColor(color(PAL.hop), color(PAL.paper), 0.62), d);
-  const coneEdge = lerpColor(color(PAL.hop), color(PAL.earth), 0.34);
+  const detail = constrain(leafSize / 8, 0.26, 1);
+  const tufts = Math.round(82 * area * detail);
+  const coneC = faded(lerpColor(color(PAL.hop), color(PAL.paper), 0.42), d);
+  const coneEdge = faded(lerpColor(color(PAL.hop), color(PAL.earth), 0.24), d);
   for (let g = 0; g < tufts; g++) {
     // Ein Teil der Büschel sitzt als Trieb über der Krone und franst sie aus
     const over = tHi > 0.95 && random() < 0.13;
@@ -366,8 +382,8 @@ function drawColumn(H, z, seedOff) {
     const zone = Poster.fbm(seedOff * 0.07 + t * 2.4, sgn * 3.1 + 5.5, 3) - 0.5;
     const toSun = (sgn < 0 ? u : -u * 0.6);          // links liegt die Sonne
     const lit = constrain(0.44 + toSun * 0.40 + (t - 0.45) * 0.30 + zone * 0.62, 0, 1);
-    const n = Math.round(random(4, 11));
-    const spread = leafSize * random(1.1, 1.9);
+    const n = Math.round(random(3, 7));
+    const spread = leafSize * random(0.9, 1.55);
     for (let j = 0; j < n; j++) {
       // Tonwahl aus drei Grüntönen statt stufenlosem Verlauf
       const r = random();
@@ -376,22 +392,37 @@ function drawColumn(H, z, seedOff) {
       leaf(cx + randomGaussian(0, spread * 0.7), cy + randomGaussian(0, spread * 0.8),
         leafSize * random(0.66, 1.16), random(-1.2, 1.2), c);
     }
-    if (u > 0.45 && random() < 0.30) {
-      const nc = Math.round(random(1, 3.2));
+    if (u > 0.38 && random() < 0.46) {
+      const nc = Math.round(random(1, 4.2));
       for (let j = 0; j < nc; j++) {
         hopCone(cx + randomGaussian(0, spread * 0.8), cy + spread * random(0.1, 0.9),
-          leafSize * random(0.80, 1.20), coneC, coneEdge);
+          leafSize * random(0.90, 1.45), coneC, coneEdge);
       }
     }
   }
 }
 
+/** Hölzerne Tragstangen hinter den Reben; nur jede fünfte Pflanze trägt eine. */
+function drawTrellis(W, H, rowX) {
+  strokeCap(ROUND);
+  for (let i = N_DEPTH - 1; i >= 0; i -= 5) {
+    const p = proj(zAt(i), rowX);
+    if (p.x < -30 || p.x > W + 30) continue;
+    const d = depthOf(p.k);
+    const wood = faded(lerpColor(color(PAL.earth), color(PAL.copper), 0.12), d);
+    stroke(red(wood), green(wood), blue(wood), 90 + d * 120);
+    strokeWeight(Math.max(0.7, p.k * 0.045));
+    line(p.x, p.foot + p.k * 0.04, p.x, p.top - p.k * 0.08);
+  }
+  noStroke();
+}
+
 /** Kronendraht und kupferne Anker entlang der Reihe in die Tiefe. */
-function drawWireAndAnchors(W, H) {
+function drawWireAndAnchors(W, H, rowX) {
   const cop = lerpColor(color(PAL.copper), color(PAL.paper), 0.10);
   // Draht von hinten nach vorn, Stück für Stück
   for (let i = N_DEPTH - 1; i >= 1; i--) {
-    const a = proj(zAt(i)), b = proj(zAt(i - 1));
+    const a = proj(zAt(i), rowX), b = proj(zAt(i - 1), rowX);
     const d = depthOf(a.k);
     const col = faded(lerpColor(color(PAL.earth), color(PAL.copper), 0.35), d);
     noFill();
@@ -407,7 +438,8 @@ function drawWireAndAnchors(W, H) {
   }
   // Anker: die Punktgröße folgt der Perspektive, jeder Punkt ist anders groß
   for (let i = N_DEPTH - 1; i >= 0; i--) {
-    const p = proj(zAt(i));
+    if (i % 5 !== 0) continue;
+    const p = proj(zAt(i), rowX);
     if (p.x < -20 || p.x > W + 20 || p.top > H) continue;
     const d = depthOf(p.k);
     const r = Math.max(0.9, p.k * 0.085) * (0.85 + noise(i * 1.7, 3.3) * 0.4);
@@ -419,7 +451,7 @@ function drawWireAndAnchors(W, H) {
 }
 
 /** Die ganze Reihe von hinten nach vorn, mit Dunstlagen dazwischen. */
-function drawRow(W, H) {
+function drawRow(W, H, rowX, seedShift) {
   const veils = [13, 7];
   let next = 0;
   for (let i = N_DEPTH - 1; i >= 0; i--) {
@@ -428,7 +460,8 @@ function drawRow(W, H) {
       Poster.glow(cam.sunX, cam.hy - H * 0.02, H * (0.58 - s * 0.14),
         PAL.paper, 17 - s * 6, 30);
     }
-    drawColumn(H, zAt(i) + (noise(i * 2.7, 4.1) - 0.5) * 1.0, i * 17.3 + 41);
+    drawColumn(H, zAt(i) + (noise(i * 2.7 + seedShift, 4.1) - 0.5) * 1.0,
+      i * 17.3 + 41 + seedShift, rowX);
   }
 }
 
@@ -444,14 +477,20 @@ function generate(W, H) {
   };
   // Die Sonne steht knapp über dem Horizont, nahe am Ende der Reihe
   cam.sunX = cam.vpX + W * random(-0.035, 0.045);
-  cam.sunY = cam.hy - H * random(0.045, 0.075);
+  cam.sunY = cam.hy - H * random(0.078, 0.108);
 
   background(PAL.paper);
   drawSky(W, H);
   drawHills(W, H);
   drawMeadow(W, H);
-  drawRow(W, H);
-  drawWireAndAnchors(W, H);
+  // Die linke Reihe bleibt schmaler im Anschnitt, die rechte bildet den
+  // kräftigen Rahmen. Zusammen machen sie aus der Randansicht eine Gasse.
+  drawTrellis(W, H, -ROW_X);
+  drawTrellis(W, H, ROW_X);
+  drawRow(W, H, -ROW_X, 310);
+  drawRow(W, H, ROW_X, 0);
+  drawWireAndAnchors(W, H, -ROW_X);
+  drawWireAndAnchors(W, H, ROW_X);
 
   Poster.paperFibers(W, H, { alpha: 7, cell: 4, scale: 0.055 });
   Poster.vignette(W, H, { strength: 18, color: '#4a3a26' });
