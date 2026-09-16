@@ -113,6 +113,35 @@ function brokenLine(path, thresh, nz, freq, minRun) {
   if (run && run.length > m) polyShape(run, false);
 }
 
+/**
+ * Gebrochene Linie als Pinselband: Breite schwankt mit Rauschen, die Enden
+ * laufen spitz aus. Nutzt die aktuelle Füllfarbe, keinen Strich.
+ */
+function inkLine(path, w, thresh, nz, freq, minRun) {
+  const f = freq || 0.018, m = minRun || 3;
+  const runs = [];
+  let run = null;
+  for (let i = 0; i < path.length; i++) {
+    const v = noise(nz + i * f, nz * 0.31);
+    if (v > thresh) { if (!run) run = []; run.push(i); }
+    else if (run) { if (run.length > m) runs.push(run); run = null; }
+  }
+  if (run && run.length > m) runs.push(run);
+  noStroke();
+  for (const r of runs) {
+    const L = r.length, left = [], right = [];
+    for (let k = 0; k < L; k++) {
+      const i = r[k], p = path[i], tg = tangentAt(path, i);
+      const t = k / (L - 1);
+      const taper = Math.pow(Math.min(1, t * 4, (1 - t) * 4), 0.6);
+      const ww = w * (0.25 + Math.pow(noise(nz + 7 + i * 0.05), 1.4) * 1.9) * taper;
+      left.push({ x: p.x - tg.y * ww / 2, y: p.y + tg.x * ww / 2 });
+      right.push({ x: p.x + tg.y * ww / 2, y: p.y - tg.x * ww / 2 });
+    }
+    polyShape(left.concat(right.reverse()), true);
+  }
+}
+
 // ---------- Leitkurven-Körper ----------
 // Ein Wellenkörper wird durch zwei Leitkurven A (Außenkante) und B (Innenkante)
 // mit gleich vielen Kontrollpunkten beschrieben. Zwischenlinien entstehen als
@@ -175,40 +204,45 @@ Body.prototype.paintBands = function (stops, wob, nz, shade, lineW) {
     for (let i = 0; i < this.n - 1; i += chunk) {
       const j = Math.min(this.n - 1, i + chunk);
       const sh = shade ? shade((i + j) / 2 / this.n, um) : 0;
-      fill(lerpColor(base, color(PAL.prussian), sh));
+      const c = lerpColor(base, color(PAL.prussian), sh);
+      // Strich in Füllfarbe deckt die Antialiasing-Nähte zwischen den Stücken
+      fill(c);
+      stroke(c);
+      strokeWeight(1.2);
       beginShape();
       for (let q = i; q <= j; q++) { const p = this.at(q, U[k][q]); vertex(p.x, p.y); }
       for (let q = j; q >= i; q--) { const p = this.at(q, U[k + 1][q]); vertex(p.x, p.y); }
       endShape(CLOSE);
     }
   }
-  // helle Linien knapp innerhalb der markierten Bänder
-  noFill();
+  // Pinsellinien: hell an der Oberkante der markierten Bänder, in den dunklen
+  // Bändern ein bis zwei feine Striche an rauschbestimmter Lage
+  noStroke();
+  const lw = lineW || 2.2;
   for (let k = 0; k < K; k++) {
+    const width = (i) => U[k + 1][i] - U[k][i];
     if (!stops[k][2]) {
-      // dunkles Band: ein feiner hellblauer Strich in der Mitte
-      const lnd = [];
-      for (let i = 0; i < this.n; i++) lnd.push(this.at(i, U[k][i] * 0.5 + U[k + 1][i] * 0.5));
-      stroke(Poster.rgba(PAL.light, 150));
-      strokeWeight((lineW || 2.2) * 0.55);
-      brokenLine(lnd, 0.44, nz + k * 4.7, 0.012, 8);
+      const m = 1 + Math.floor(noise(nz + k * 2.3) * 2);
+      for (let q = 0; q < m; q++) {
+        const pos = 0.25 + q * 0.4 + noise(nz + k * 7.9 + q) * 0.15;
+        const lnd = [];
+        for (let i = 0; i < this.n; i++) lnd.push(this.at(i, U[k][i] + width(i) * pos));
+        fill(Poster.rgba(q === 0 ? PAL.light : PAL.foam, q === 0 ? 170 : 110));
+        inkLine(lnd, lw * 0.6, 0.42, nz + k * 4.7 + q * 3.3, 0.010, 10);
+      }
       continue;
     }
     const ln = [];
-    for (let i = 0; i < this.n; i++) ln.push(this.at(i, Math.min(1, U[k][i] + 0.012)));
-    stroke(Poster.rgba(PAL.foam, 220));
-    strokeWeight(lineW || 2.2);
-    brokenLine(ln, 0.34, nz + k * 5.3, 0.012, 8);
+    for (let i = 0; i < this.n; i++) ln.push(this.at(i, Math.min(1, U[k][i] + 0.010)));
+    fill(Poster.rgba(PAL.foam, 225));
+    inkLine(ln, lw, 0.30, nz + k * 5.3, 0.010, 10);
     if (k > 0) {
-      // zweite, feinere Linie ein Stück tiefer im Band
       const ln2 = [];
-      for (let i = 0; i < this.n; i++) ln2.push(this.at(i, Math.min(1, U[k][i] * 0.55 + U[k + 1][i] * 0.45)));
-      stroke(Poster.rgba(PAL.foam, 120));
-      strokeWeight((lineW || 2.2) * 0.6);
-      brokenLine(ln2, 0.46, nz + k * 9.1, 0.012, 8);
+      for (let i = 0; i < this.n; i++) ln2.push(this.at(i, U[k][i] + width(i) * 0.55));
+      fill(Poster.rgba(PAL.foam, 130));
+      inkLine(ln2, lw * 0.65, 0.44, nz + k * 9.1, 0.010, 10);
     }
   }
-  noStroke();
 };
 
 // ---------- Schaum ----------
@@ -220,26 +254,30 @@ Body.prototype.paintBands = function (stops, wob, nz, shade, lineW) {
 function claw(x0, y0, ang, len, wid, curl, depth, out) {
   depth = depth || 0;
   out = out || [];
-  const steps = 20;
+  const steps = 24;
   const nz = random(1000);
   const spine = [];
   let x = x0, y = y0;
   for (let k = 0; k <= steps; k++) {
     const u = k / steps;
     // Biegung setzt erst nach dem Ansatz ein und nimmt zum Ende hin zu
-    const a = ang + curl * Math.pow(u, 1.6) + (noise(nz + u * 2.5) - 0.5) * 0.12;
-    const w = wid * (0.16 + 0.84 * Math.pow(1 - u, 1.4)) * (0.92 + noise(nz, u * 4) * 0.16);
+    const a = ang + curl * Math.pow(u, 1.45) + (noise(nz + u * 2.5) - 0.5) * 0.16;
+    // schlank auslaufend, Breite schwankt leicht wie ein Pinselzug
+    const w = wid * (0.15 + 0.85 * Math.pow(1 - u, 1.2)) * (0.90 + noise(nz, u * 4) * 0.20);
     spine.push({ x, y, a, w });
     x += Math.cos(a) * len / steps;
     y += Math.sin(a) * len / steps;
   }
   // Seitenfinger zuerst: sie starten auf der Mittellinie und werden vom
   // Hauptfinger überdeckt, so bleibt die Kontur sauber.
-  if (depth === 0 && len >= 12 && random(1) < 0.6) {
-    const p = spine[Math.floor(steps * random(0.30, 0.62))];
-    const side = Math.sign(curl) || 1;
-    claw(p.x, p.y, p.a + side * random(0.55, 0.95), len * random(0.32, 0.50),
-         p.w * 0.8, curl * 0.7, depth + 1, out);
+  if (depth === 0 && len >= 12) {
+    const m = random(1) < 0.7 ? (random(1) < 0.4 ? 2 : 1) : 0;
+    for (let q = 0; q < m; q++) {
+      const p = spine[Math.floor(steps * random(0.22, 0.66))];
+      const side = Math.sign(curl) || 1;
+      claw(p.x, p.y, p.a + side * random(0.45, 0.95), len * random(0.28, 0.50),
+           p.w * 0.75, curl * 0.8, depth + 1, out);
+    }
   }
   const poly = [];
   for (const p of spine) poly.push({ x: p.x - Math.sin(p.a) * p.w / 2, y: p.y + Math.cos(p.a) * p.w / 2 });
@@ -247,8 +285,9 @@ function claw(x0, y0, ang, len, wid, curl, depth, out) {
     const p = spine[k];
     poly.push({ x: p.x + Math.sin(p.a) * p.w / 2, y: p.y - Math.cos(p.a) * p.w / 2 });
   }
+  // kleiner Tropfen an der Spitze statt Kugel
   const e = spine[steps];
-  out.push({ poly: poly, knob: { x: e.x, y: e.y, d: e.w * 1.15 } });
+  out.push({ poly: poly, knob: { x: e.x, y: e.y, d: e.w * 1.25 } });
   return out;
 }
 
@@ -257,8 +296,8 @@ function drawClaws(shapes, outline) {
   fill(PAL.foam);
   for (const sh of shapes) {
     if (outline) {
-      stroke(Poster.rgba(PAL.prussian, 130));
-      strokeWeight(sh.stroke);
+      stroke(Poster.rgba(PAL.prussian, 70));
+      strokeWeight(sh.stroke * 0.8);
     } else noStroke();
     polyShape(sh.poly, true);
     circle(sh.knob.x, sh.knob.y, sh.knob.d);
@@ -282,16 +321,16 @@ function spray(cx, cy, rx, ry, count, rMax) {
 // ---------- Himmel und Fuji ----------
 
 function drawSky(W, H, horizon) {
+  // Bokashi: dunkles Grau oben, dann Sand, zum Horizont ein Hauch Rosé
   Poster.gradient(0, 0, W, horizon + 6, [
-    [0.00, '#66645b'],
-    [0.10, '#95907f'],
-    [0.22, '#cfc5a9'],
-    [0.32, '#ded3b6'],
-    [0.46, '#d3c8ab'],
-    [0.62, '#c3b9a0'],
-    [0.76, '#aba493'],
-    [0.90, '#8a877b'],
-    [1.00, '#9c998c'],
+    [0.00, '#78746a'],
+    [0.08, '#a19b88'],
+    [0.20, '#cbc0a5'],
+    [0.38, '#dbd0b7'],
+    [0.58, '#dccfb8'],
+    [0.78, '#dac6b5'],
+    [0.92, '#d5bfae'],
+    [1.00, '#cfbba9'],
   ], 160);
 }
 
@@ -374,7 +413,11 @@ function drawFarSea(W, H, horizon) {
 
 /** Schaumkappe entlang der Außenkante eines Körpers im Indexfenster i0..i1. */
 function foamCap(body, i0, i1, wU, nz, clawOpts, bump) {
-  const shapes = clawOpts ? foamClaws(body.A, i0, i1, clawOpts) : [];
+  let shapes = clawOpts ? foamClaws(body.A, i0, i1, clawOpts) : [];
+  // hintere Reihe: kürzere, stärker gebogene Finger weiter innen, zuerst gezeichnet
+  if (clawOpts && clawOpts.back) {
+    shapes = foamClaws(body.A, i0, i1, Object.assign({}, clawOpts, clawOpts.back)).concat(shapes);
+  }
   noStroke();
   fill(PAL.foam);
   // Band: außen entlang A mit gewellter Kante, innen bei u = wU (an den Enden ausdünnend)
@@ -413,7 +456,7 @@ function foamClaws(path, i0, i1, o) {
     if (!p) continue;
     const r = random(1);
     const len = o.size(t) * (r < 0.3 ? random(0.45, 0.7) : r < 0.7 ? random(0.7, 1.1) : random(1.1, 1.6));
-    const wid = len * random(0.28, 0.38) * (len < o.size(t) * 0.7 ? 1.25 : 1);
+    const wid = len * random(0.32, 0.44) * (len < o.size(t) * 0.7 ? 1.25 : 1);
     // Außennormale der Kante; lean dreht sie im Uhrzeigersinn (Bildkoordinaten)
     const tg = tangentAt(path, i);
     const side = o.side == null ? 1 : o.side;
@@ -447,15 +490,23 @@ function drawBoat(x, y, len, tilt, rowers, bowLeft) {
     const gy = -L * (0.060 + 0.035 * t);          // Reling steigt zum Bug
     const bob = (noise(k * 1.7, x * 0.01) - 0.5) * L * 0.012;
     push();
-    translate(px, gy + L * 0.012 + bob);
-    rotate(0.6);
-    fill('#d9dfe3');
-    stroke(PAL.ink);
-    strokeWeight(L * 0.004);
-    ellipse(0, 0, L * 0.034, L * 0.062);
+    translate(px, gy + L * 0.014 + bob);
     noStroke();
+    // Rücken: nach vorn gebeugter Bogen in fahlem Blaugrau, ohne Kontur
+    fill('#a3aeb9');
+    beginShape();
+    vertex(-L * 0.019, L * 0.012);
+    bezierVertex(-L * 0.026, -L * 0.024, -L * 0.006, -L * 0.050, L * 0.012, -L * 0.044);
+    bezierVertex(L * 0.022, -L * 0.040, L * 0.024, -L * 0.022, L * 0.018, -L * 0.006);
+    vertex(L * 0.014, L * 0.012);
+    endShape(CLOSE);
+    // Kopf mit dunklem Haar, tief geneigt; Arm zum Ruder
     fill(PAL.ink);
-    circle(L * 0.005, -L * 0.034, L * 0.022);
+    circle(L * 0.017, -L * 0.048, L * 0.017);
+    stroke(PAL.ink);
+    strokeWeight(L * 0.0032);
+    line(L * 0.010, -L * 0.030, L * 0.028, -L * 0.004);
+    noStroke();
     pop();
   }
   // Rumpf
@@ -527,9 +578,17 @@ function generate(W, H) {
   background(PAL.paper);
   const horizon = H * 0.660;
 
+  // Formvariation je Seed, alles nur in kleinen Fenstern (Setzung, keine Streuung)
+  const crestY = 0.115 + random(-0.03, 0.02);   // Kammhöhe
+  const crestX = random(-0.03, 0.03);           // Kamm nach links/rechts
+  const reach = random(-0.02, 0.02);            // Lippe weiter oder kürzer
+  const hollow = random(-0.03, 0.03);           // Höhlung enger oder weiter
+  const smallY = random(-0.03, 0.02);           // Höhe der kleinen Welle
+  const fujiX = 0.565 + random(-0.02, 0.02);
+
   drawSky(W, H, horizon);
   Poster.paperFibers(W, H, { alpha: 8, cell: 5, scale: 0.06 });
-  drawFuji(W, H, horizon, W * 0.565);
+  drawFuji(W, H, horizon, W * fujiX);
   drawFarSea(W, H, horizon);
 
   // --- Dünung rechts unter dem Horizont, darauf das dritte Boot ---
@@ -543,68 +602,66 @@ function generate(W, H) {
   foamCap(swell, Math.round(swell.n * 0.30), swell.n - 1, 0.045, 71, {
     count: 14, lean: t => -0.9, size: t => H * 0.028, curl: -0.5, inset: H * 0.004,
   }, H * 0.006);
-  drawBoat(W * 0.84, H * 0.715, W * 0.27, -0.10, 9, false);
+  drawBoat(W * (0.84 + random(-0.02, 0.02)), H * 0.715, W * 0.27, -0.10 + random(-0.04, 0.04), 9, false);
 
   // --- Große Welle: Außenkante A (Rücken, Kamm, Lippe) und Innenkante B (Höhlung) ---
-  const crestY = 0.115 + random(-0.02, 0.015);
-  const reach = random(-0.012, 0.012);
   const waveA = [
-    f(-0.06, 1.06), f(0.00, 0.78), f(0.07, 0.56), f(0.15, 0.36), f(0.24, 0.20),
-    f(0.33, crestY), f(0.43, crestY - 0.015), f(0.53, crestY + 0.015), f(0.63, 0.19),
-    f(0.72, 0.265), f(0.79 + reach, 0.34), f(0.815 + reach, 0.39),
+    f(-0.06, 1.06), f(0.00, 0.78), f(0.07, 0.56), f(0.15, 0.36), f(0.24 + crestX * 0.5, 0.20),
+    f(0.33 + crestX, crestY), f(0.43 + crestX, crestY - 0.015), f(0.53 + crestX, crestY + 0.015),
+    f(0.63 + crestX * 0.5, 0.19), f(0.72, 0.265), f(0.79 + reach, 0.34), f(0.815 + reach, 0.39),
   ];
   const waveB = [
-    f(0.50, 1.06), f(0.49, 0.85), f(0.46, 0.68), f(0.43, 0.52), f(0.44, 0.40),
-    f(0.49, 0.32), f(0.56, 0.29), f(0.63, 0.30), f(0.70, 0.325),
-    f(0.755, 0.355), f(0.79 + reach, 0.385), f(0.815 + reach, 0.39),
+    f(0.50 + hollow, 1.06), f(0.49 + hollow, 0.85), f(0.46 + hollow, 0.68), f(0.43 + hollow, 0.52),
+    f(0.44 + hollow, 0.40), f(0.49 + hollow * 0.7, 0.32), f(0.56 + hollow * 0.4, 0.29), f(0.63, 0.30),
+    f(0.70, 0.325), f(0.755, 0.355), f(0.79 + reach, 0.385), f(0.815 + reach, 0.39),
   ];
   const wave = new Body(waveA, waveB, 18);
   // Abdunklung: unter der Lippe und in der Höhlung wird der Körper dunkel
   const shade = (s, u) => constrain((s - 0.50) * 1.6, 0, 1) * 0.55 + constrain((u - 0.72) * 3, 0, 1) * 0.4;
+  // Bänder ungleich breit: außen schmal hell, dann breite dunkle Zonen mit
+  // wenigen helleren Feldern, wie im Holzschnitt; Grenzen wandern kräftig
   wave.paintBands([
-    [0.000, PAL.light, true], [0.055, PAL.prussian], [0.160, PAL.mid, true], [0.215, PAL.prussian],
-    [0.340, PAL.mid, true], [0.395, PAL.prussian], [0.540, PAL.mid, true], [0.600, PAL.prussian],
-    [0.760, PAL.mid, true], [0.815, PAL.prussian],
-  ], 0.09, 100, shade, H * 0.0026);
+    [0.000, PAL.light, true], [0.045, PAL.prussian], [0.120, PAL.mid, true], [0.255, PAL.prussian],
+    [0.430, PAL.mid, true], [0.515, PAL.prussian], [0.700, PAL.mid, true], [0.770, PAL.prussian],
+  ], 0.16, 100, shade, H * 0.0028);
   // dünne helle Kante am Rücken
-  noFill();
-  stroke(Poster.rgba(PAL.foam, 170));
-  strokeWeight(H * 0.0022);
-  brokenLine(wave.A.slice(Math.round(wave.n * 0.10), Math.round(wave.n * 0.46)), 0.38, 9.1, 0.02, 6);
-  noStroke();
+  fill(Poster.rgba(PAL.foam, 170));
+  inkLine(wave.A.slice(Math.round(wave.n * 0.10), Math.round(wave.n * 0.46)), H * 0.0024, 0.38, 9.1, 0.02, 6);
 
   // Kleine Fuji-Welle vorn, dann die Boote im Tal, dann der Schaum der großen Welle
   const smallA = [
-    f(0.34, 1.06), f(0.40, 0.84), f(0.48, 0.72), f(0.56, 0.645), f(0.625, 0.612),
-    f(0.68, 0.628), f(0.77, 0.68), f(0.90, 0.735), f(1.06, 0.77),
+    f(0.34, 1.06), f(0.40, 0.84), f(0.48, 0.72 + smallY * 0.5), f(0.56, 0.645 + smallY), f(0.625, 0.612 + smallY),
+    f(0.68, 0.628 + smallY), f(0.77, 0.68 + smallY * 0.5), f(0.90, 0.735), f(1.06, 0.77),
   ];
   const smallB = smallA.map(p => ({ x: p.x, y: H * 1.06 }));
   const small = new Body(smallA, smallB, 16);
   small.paintBands([
-    [0.00, PAL.light, true], [0.07, PAL.prussian], [0.26, PAL.mid, true], [0.34, PAL.prussian],
-    [0.58, PAL.mid, true], [0.66, PAL.prussian], [0.90, PAL.mid, true],
-  ], 0.07, 500, (s, u) => 0.15, H * 0.0026);
+    [0.00, PAL.light, true], [0.06, PAL.prussian], [0.22, PAL.mid, true], [0.36, PAL.prussian],
+    [0.62, PAL.mid, true], [0.72, PAL.prussian],
+  ], 0.12, 500, (s, u) => 0.15, H * 0.0028);
   foamCap(small, Math.round(small.n * 0.30), Math.round(small.n * 0.62), 0.075, 91, {
     count: 12, lean: t => -1.0 + t * 0.3, size: t => H * 0.075, curl: -0.8, outline: true, inset: H * 0.004,
   }, H * 0.008);
 
-  drawBoat(W * 0.44, H * 0.665, W * 0.25, 0.30, 9, true);
-  drawBoat(W * 0.20, H * 0.775, W * 0.38, 0.10, 12, true);
+  drawBoat(W * 0.44, H * (0.665 + smallY * 0.8), W * 0.25, 0.30 + random(-0.05, 0.05), 9, true);
+  drawBoat(W * (0.20 + random(-0.02, 0.02)), H * 0.775, W * 0.38, 0.10 + random(-0.03, 0.03), 12, true);
 
-  // Schaum der großen Welle: Kamm und Lippe außen, Unterseite in der Höhlung
+  // Schaum der großen Welle: Kamm und Lippe außen, Unterseite in der Höhlung,
+  // zwei Fingerreihen übereinander
   const iCrest = Math.round(wave.n * 0.47);
-  foamCap(wave, iCrest, wave.n - 1, 0.16, 11, {
-    count: 26, lean: t => lerp(0.75, 0.5, t), size: t => H * lerp(0.12, 0.075, t),
-    curl: 0.8, outline: true, inset: H * 0.004, holdEnd: true, clipBody: true,
+  foamCap(wave, iCrest, wave.n - 1, 0.13, 11, {
+    count: Math.round(random(20, 26)), lean: t => lerp(0.75, 0.5, t), size: t => H * lerp(0.12, 0.075, t),
+    curl: 0.85, outline: true, inset: H * 0.004, holdEnd: true, clipBody: true,
+    back: { count: 12, inset: H * 0.028, lean: t => lerp(1.0, 0.7, t), size: t => H * lerp(0.09, 0.06, t), curl: 1.1 },
   }, H * 0.022);
   // Unterseite: Finger zuerst, dann das Band darüber
   const u0 = Math.round(wave.n * 0.47);
   const under = wave.B.slice(u0, wave.n - 1);
   const underShapes = foamClaws(under, 0, under.length - 1, {
-    count: 24, side: -1, lean: t => 0.15, size: t => H * lerp(0.06, 0.11, Math.sin(t * PI)),
+    count: 15, side: -1, lean: t => 0.15, size: t => H * lerp(0.07, 0.12, Math.sin(t * PI)),
     curl: 0.9, inset: H * 0.004,
   }).concat(foamClaws(wave.A, wave.n - 6, wave.n - 1, {
-    count: 6, lean: t => 1.2, size: t => H * 0.055, curl: 0.8, inset: H * 0.004,
+    count: 5, lean: t => 1.2, size: t => H * 0.06, curl: 0.8, inset: H * 0.004,
   }));
   noStroke();
   fill(PAL.foam);
