@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hokusais Große Welle – Poster</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <script src="poster.js"></script>
+  <link rel="stylesheet" href="poster.css">
+</head>
+<body>
+  <div id="poster-stage"></div>
+  <div id="poster-ui">
+    <span class="name">Hokusais Große Welle</span>
+    <span class="dim">Seed</span>
+    <input id="poster-seed-input" type="text" inputmode="numeric" aria-label="Seed">
+    <button id="poster-regen" title="Taste R">Neu würfeln</button>
+    <button id="poster-save" title="Taste S">PNG speichern</button>
+    <span class="dim">Export 4800 px lange Seite</span>
+    <a href="gallery.html">Galerie</a>
+  </div>
+
+  <script>
+// Eigene Pfadzeichnung nach Hokusais Holzschnitt, um 1831.
+// Bildreferenz: https://www.guimet.fr/fr/nos-collections/japon/sous-la-grande-vague-au-large-de-kanagawa
+// Die Komposition bleibt fest; der Seed verändert nur die Druckdetails.
+const PAL = {
+  paper: '#e4d6b7', foam: '#f3ead5', ink: '#172f53', blue: '#386a91', pale: '#94afbc'
+};
+
+function setup() {
+  Poster.init({ name: 'hokusai-welle', aspect: 3 / 2, generate });
+}
+
+function path(d, fillColor, strokeColor = PAL.ink, width = 1.3) {
+  const ctx = drawingContext;
+  const shape = new Path2D(d);
+  if (fillColor) { ctx.fillStyle = fillColor; ctx.fill(shape); }
+  if (strokeColor) { ctx.strokeStyle = strokeColor; ctx.lineWidth = width; ctx.stroke(shape); }
+  return shape;
+}
+
+// Verzweigte Schaumzungen: breite Wurzel, schmale, zurückgebogene Spitzen.
+function foamHand(x, y, size, angle) {
+  push();
+  translate(x, y); rotate(angle);
+  const ctx = drawingContext;
+  ctx.scale(size / 40, size / 40);
+  path('M -19 20 C -17 8 -29 2 -23 -7 C -17 -13 -9 -7 -12 -3 C -5 0 -3 -8 -7 -15 C -15 -31 0 -35 5 -26 C 8 -21 4 -17 1 -19 C 2 -9 12 -10 12 -21 C 11 -35 26 -31 25 -20 C 24 -16 19 -17 20 -21 C 14 -13 18 -8 26 -9 C 41 -11 41 4 34 7 C 28 10 28 3 32 3 C 28 -3 18 1 18 8 C 20 17 31 17 28 28 C 24 34 20 29 23 26 C 13 17 6 25 1 30 Z', PAL.foam, PAL.blue, 1.05);
+  path('M -15 18 C -5 13 2 13 4 4 M 2 22 C 7 13 13 11 18 12', null, PAL.pale, 2);
+  pop();
+}
+
+function boat(x, y, length, angle) {
+  push(); translate(x, y); rotate(angle);
+  const ctx = drawingContext;
+  ctx.scale(length / 400, length / 400);
+  // Geduckte Besatzung hinter dem hohen, schmalen Rumpf.
+  for (let i = 0; i < 9; i++) {
+    const px = -105 + i * 27;
+    fill(PAL.ink); noStroke(); ellipse(px, -17, 25, 17);
+    fill(PAL.paper); ellipse(px - 5, -22, 9, 10);
+    stroke(PAL.pale); strokeWeight(1); line(px + 4, -24, px + 10, -14);
+  }
+  path('M -204 -52 C -124 0 80 11 203 -47 L 184 -15 C 83 34 -91 36 -166 -12 Z', PAL.paper);
+  for (let j = 0; j < 4; j++) {
+    path(`M ${-193+j*9} ${-40+j*10} C -95 ${20+j*5} 81 ${23+j*5} ${197-j*4} ${-38+j*7}`, null, PAL.ink, 1);
+  }
+  for (let i = 0; i < 24; i++) {
+    const x = -139 + i * 13;
+    const y = 13 - (x / 165) ** 2 * 18;
+    stroke(PAL.blue); strokeWeight(.8); line(x, y-5, x+5, y+6);
+  }
+  pop();
+}
+
+function inscription() {
+  fill(PAL.paper); stroke(PAL.ink); strokeWeight(1.1); rect(47, 37, 49, 188);
+  noFill(); rect(50, 40, 43, 182);
+  noStroke(); fill(PAL.ink);
+  textFont('Noto Serif CJK JP, serif'); textAlign(CENTER, CENTER); textSize(17);
+  for (const [column, content] of ['冨嶽三十六景','神奈川沖浪裏'].entries()) {
+    Array.from(content).forEach((ch, i) => text(ch, 81-column*20, 56+i*23));
+  }
+  textSize(13);
+  Array.from('北斎改爲一筆').forEach((ch, i) => text(ch, 30, 143+i*16));
+}
+
+function generate(W, H) {
+  background(PAL.paper);
+  Poster.gradient(0, 0, W, 610, [[0,PAL.paper],[.38,'#d3c8b4'],[.78,PAL.paper],[.94,'#b6ae9e'],[1,PAL.ink]], 140);
+  // Ferne See und der kleine Fuji im offenen Wellental.
+  path('M 0 600 Q 650 574 1200 578 L 1200 800 L 0 800 Z', PAL.ink);
+  path('M 650 620 Q 706 600 755 539 L 770 523 L 780 525 Q 820 581 866 613 Z', PAL.ink);
+  path('M 721 579 L 755 541 L 769 525 L 779 527 L 811 570 L 797 565 L 800 585 L 784 573 L 780 590 L 768 576 L 757 589 L 749 578 L 732 590 Z', PAL.foam, null);
+  for (let i=0;i<14;i++) {
+    path(`M 490 ${615+i*9} Q 810 ${596+i*11} 1220 ${564+i*13}`,null,i%3===0?PAL.foam:PAL.blue,1.5);
+  }
+  boat(953, 568, 433, -.38);
+
+  // Die große Welle hat eine breite Schulter und eine enge, steile Höhlung.
+  const main = 'M -30 315 C 74 368 143 182 305 108 C 388 65 488 48 538 91 C 569 95 581 124 597 144 C 601 181 564 182 585 200 C 655 182 696 219 713 258 C 728 280 701 302 683 322 C 627 308 589 260 548 264 C 482 270 458 326 472 415 C 481 493 520 541 567 579 C 657 647 901 689 1230 417 L 1230 820 L -30 820 Z';
+  const clip = path(main, PAL.blue);
+  drawingContext.save(); drawingContext.clip(clip);
+  // Lange geschnitzte Farbbahnen folgen dem Zug zur überhängenden Lippe.
+  for (let i = 0; i < 18; i++) {
+    const t=i/17;
+    path(`M ${-210+t*560} 850 C ${120+t*220} ${675-t*105} ${145+t*220} ${232-t*29} ${365+t*190} ${176+t*69} C ${440+t*150} ${141+t*43} ${501+t*124} ${180+t*51} ${573+t*132} ${220+t*78}`, null, i%3===0?PAL.pale:PAL.ink, i%3===0?9:19);
+  }
+  // Ruhige weiße Schaumdecke über dem Rücken.
+  path('M -30 316 C 74 368 143 182 305 108 C 388 65 488 48 538 91 C 569 95 581 124 597 144 L 568 173 L 521 154 L 484 182 L 451 157 L 414 195 L 379 175 L 345 214 L 311 201 L 278 247 L 248 229 L 209 289 L 165 296 L 130 353 L 81 369 L 35 414 L -30 415 Z', PAL.foam);
+  for(let i=0;i<230;i++) {
+    const x=random(15,570), y=random(170,750);
+    if(noise(x*.013,y*.012)>.48) {
+      noStroke(); fill(PAL.foam); ellipse(x,y,random(2,5),random(3,8));
+    }
+  }
+  drawingContext.restore();
+
+  // Schaum an Kamm und Lippe; Gruppen statt einer gleichmäßigen Zierkante.
+  const clusters = [[35,393,33],[77,365,36],[119,338,34],[157,299,39],[196,277,33],[237,240,36],[270,236,30],[286,223,33],[329,195,35],[378,169,39],[425,155,38],[466,135,38],[510,145,39],[547,165,37],[566,204,43],[610,220,40],[652,239,38],[680,272,32],[653,300,34],[603,277,35],[554,264,32]];
+  for(const [x,y,size] of clusters) {
+    foamHand(x+random(-4,4),y+random(-4,4),size,random(-.5,.4));
+    foamHand(x-17,y+22,size*.65,random(-.6,.5));
+  }
+  boat(193, 540, 420, .39);
+
+  // Vordere Welle wiederholt die Bergsilhouette des Fuji.
+  const front = path('M -20 639 C 101 614 211 652 303 570 C 348 540 373 483 405 460 C 433 454 466 512 500 548 C 612 690 841 713 1220 550 L 1220 820 L -20 820 Z',PAL.pale);
+  drawingContext.save(); drawingContext.clip(front);
+  for(let i=0;i<12;i++) {
+    path(`M ${242+i*24} 493 C ${390+i*11} ${651+i*7} ${446+i*25} ${895-i*7} 1240 ${607+i*21}`, null,i%3===0?PAL.blue:PAL.ink,18+i*2);
+    path(`M ${249+i*24} 493 C ${397+i*11} ${651+i*7} ${453+i*25} ${895-i*7} 1240 ${616+i*21}`,null,PAL.foam,4);
+  }
+  path('M -20 630 Q 157 666 305 563 Q 369 510 405 460 Q 444 446 499 548 L 490 588 L 462 551 L 455 579 L 424 543 L 405 575 L 370 567 L 342 615 L 306 613 L 261 654 L 210 651 L 135 702 L 59 688 L -20 725 Z',PAL.foam);
+  drawingContext.restore();
+  boat(775, 733, 521, .12);
+  // Nahe Gischt verdeckt Teile des Bugs und verankert das Boot im Wasser.
+  path('M 705 820 C 895 776 1054 744 1220 627 L 1220 690 Q 1025 789 896 820 Z',PAL.foam);
+  path('M -20 757 C 65 718 121 683 181 702 C 260 729 277 767 319 820 L -20 820 Z',PAL.ink);
+  for(const [x,y,s] of [[18,708,38],[68,687,38],[111,670,38],[165,681,40],[204,700,39],[247,730,34],[257,656,28],[287,637,27],[306,617,34],[334,587,30],[357,554,26],[386,528,25],[418,510,20],[449,540,25],[481,574,23]]) {
+    foamHand(x,y,s,-.4);
+    foamHand(x-15,y+28,s*.7,.1);
+  }
+  // Spritzer konzentrieren sich unter der brechenden Lippe.
+  noStroke();
+  for(let i=0;i<300;i++) {
+    const x=random(460,865), y=random(200,606);
+    if(noise(x*.014,y*.018)>.44 && x > 475+(y-400)*.12) {
+      fill(PAL.foam); const r=random(1.4,5); ellipse(x,y,r,r*1.3);
+    }
+  }
+  inscription();
+  Poster.paperFibers(W,H,{alpha:7,cell:6});
+  Poster.grain(W,H,{alpha:15,density:.4});
+}
+  </script>
+</body>
+</html>
