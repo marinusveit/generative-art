@@ -2,7 +2,8 @@
 
 Generative Naturbilder mit p5.js, gedacht als Poster für die Wand. Jeder Sketch ist eine
 eigenständige HTML-Datei mit p5.js via CDN (jsDelivr, 1.9.x), kein Build-Schritt, kein
-Bundler. Projektstand und offene Punkte stehen in `HANDOVER.md` (gitignored, Index je Thema).
+Bundler. Der Projektstand steht in dieser Datei (Motive, Muster, Konventionen). `HANDOVER.md`
+(gitignored, Index je Thema) hält nur laufende, unfertige Arbeit und ist kurzlebig.
 
 ## Starten und prüfen
 
@@ -31,6 +32,7 @@ Poster-Serie (September 2026, Fundament `poster.js` + `poster.css`):
 | `alpengluehen.html` | Gestaffelte Bergkämme im Morgenlicht, helles Papier | 3:4 |
 | `nebelwald.html` | Fichten in Tiefenebenen, Nebel, fast monochrom | 3:4 |
 | `kanagawa.html` | Hokusais Große Welle vor Kanagawa: Fingerkamm, Fuji in der Höhlung, drei Boote, Kartusche | 3:2 |
+| `hokusai-welle.html` | Pfadzeichnung nach Hokusais Großer Welle: Schaumkrallen, drei Boote, Fuji | 3:2 |
 | `grosse-welle.html` | Brechende Welle im Holzschnitt-Stil | 3:2 |
 | `topo-alpen.html` | Höhenlinien Gold auf Tiefgrün, PCB-Akzente | 3:4 |
 | `bergspiegel.html` | Bergkessel in Petrol, Spiegelung, goldene Sonne | 3:4 |
@@ -45,7 +47,8 @@ Weitere Dateien: `_template.html` (Vorlage für neue Motive), `gallery.html`,
 `RESEARCH.md` (Notizen von Februar 2026).
 
 Alte Sketches (Februar 2026, Fundament `shared.js`): `index.html`, `forest-circuit.html`,
-`alpine-wireframe.html`, `wave-traces.html`, `enchanted-pond.html`. Sie bleiben als
+`alpine-wireframe.html`, `wave-traces.html`, `enchanted-pond.html`, `tree-solo.html`
+(Einzelbaum-Test) mit `TREE-ANALYSIS.md` (Analyse der Baumformen). Sie bleiben als
 Vergleich erhalten und werden nicht weiterentwickelt. Dort gilt noch das alte Muster mit
 Skalierungsfaktor `s` an jeder Zeichenoperation.
 
